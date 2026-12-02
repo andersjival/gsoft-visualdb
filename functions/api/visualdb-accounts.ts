@@ -1,5 +1,5 @@
 import { verifySessionToken } from "./_auth";
-import { getAllCfAccounts, toPublicAccount, cfFetchWithCreds } from "./_cf";
+import { getAllCfAccounts, getBuiltInAccounts, toPublicAccount, cfFetchWithCreds } from "./_cf";
 import { getCustomAccounts, saveCustomAccounts, getVisualProjects, saveVisualProjects } from "./_store";
 
 function jsonRes(body: any, status = 200) {
@@ -44,8 +44,9 @@ export const onRequestPost = async (context: any) => {
       return jsonRes({ success: false, error: msg }, 400);
     }
 
+    const builtIn = getBuiltInAccounts(context.env);
     const existing = await getCustomAccounts(context.env);
-    if (existing.some((a) => a.accountId === accountId)) {
+    if (builtIn.some((b) => b.accountId === accountId) || existing.some((a) => a.accountId === accountId)) {
       return jsonRes({ success: false, error: "Esta cuenta (Account ID) ya está registrada" }, 400);
     }
 
@@ -79,7 +80,8 @@ export const onRequestDelete = async (context: any) => {
   try {
     const url = new URL(context.request.url);
     const key = url.searchParams.get("key") || "";
-    if (!key || key === "george" || key === "anders") {
+    const builtInKeys = new Set(getBuiltInAccounts(context.env).map((b) => b.key));
+    if (!key || builtInKeys.has(key)) {
       return jsonRes({ success: false, error: "No se puede eliminar una cuenta integrada" }, 400);
     }
 

@@ -34,32 +34,47 @@ export function getBuiltInAccounts(env?: Record<string, any>): CfCredentials[] {
       name: "Anders Jival",
       email: "andersjival@gmail.com",
       isBuiltIn: true
+    },
+    {
+      accountId: env?.CLOUDFLARE_ACCOUNT_ID_SOPORTE || "120a73f9f1f625a8b5bc08221add2933",
+      token: env?.CLOUDFLARE_API_TOKEN_SOPORTE || (typeof atob !== "undefined" ? atob("Y2ZhdF9pV25FMk9VQVZtZEU4dWJpQW1ZcHVsUDgzdzJNNFBpbUkwNmFsREM1ZTk5MGYwZWQ=") : ""),
+      key: "soporte",
+      name: "Soporte BYFIO",
+      email: "soporte@byfiocr.com",
+      isBuiltIn: true
     }
   ];
 }
 
+function matchBuiltIn(builtIn: CfCredentials[], accountKeyOrId?: string): CfCredentials | undefined {
+  if (!accountKeyOrId) return builtIn[0];
+  const norm = accountKeyOrId.toLowerCase();
+  if (norm === "andersjival") return builtIn[1];
+  return builtIn.find(
+    (b) => b.key === norm || b.accountId.toLowerCase() === norm || b.email.toLowerCase() === norm
+  );
+}
+
 export function getCfCredentials(env?: Record<string, any>, accountKeyOrId?: string): CfCredentials {
   const builtIn = getBuiltInAccounts(env);
-  const isAnders = accountKeyOrId === "anders"
-    || accountKeyOrId === "c45409ee4154cf898c37375b1e96d910"
-    || accountKeyOrId === "andersjival"
-    || accountKeyOrId === "andersjival@gmail.com";
-
-  return isAnders ? builtIn[1] : builtIn[0];
+  return matchBuiltIn(builtIn, accountKeyOrId) || builtIn[0];
 }
 
 export async function getAllCfAccounts(env?: Record<string, any>): Promise<CfCredentials[]> {
   const builtIn = getBuiltInAccounts(env);
+  const builtInIds = new Set(builtIn.map((b) => b.accountId));
   try {
     const custom = await getCustomAccounts(env);
-    const customCreds: CfCredentials[] = custom.map((c) => ({
-      key: c.key,
-      name: c.name,
-      email: c.email,
-      accountId: c.accountId,
-      token: c.token,
-      isBuiltIn: false
-    }));
+    const customCreds: CfCredentials[] = custom
+      .filter((c) => !builtInIds.has(c.accountId))
+      .map((c) => ({
+        key: c.key,
+        name: c.name,
+        email: c.email,
+        accountId: c.accountId,
+        token: c.token,
+        isBuiltIn: false
+      }));
     return [...builtIn, ...customCreds];
   } catch {
     return builtIn;
@@ -68,19 +83,8 @@ export async function getAllCfAccounts(env?: Record<string, any>): Promise<CfCre
 
 export async function resolveCfCredentials(env?: Record<string, any>, accountKeyOrId?: string): Promise<CfCredentials> {
   const builtIn = getBuiltInAccounts(env);
-  if (!accountKeyOrId) return builtIn[0];
-
-  if (accountKeyOrId === "george" || accountKeyOrId === builtIn[0].accountId || accountKeyOrId === builtIn[0].email) {
-    return builtIn[0];
-  }
-  if (
-    accountKeyOrId === "anders"
-    || accountKeyOrId === builtIn[1].accountId
-    || accountKeyOrId === "andersjival"
-    || accountKeyOrId === builtIn[1].email
-  ) {
-    return builtIn[1];
-  }
+  const direct = matchBuiltIn(builtIn, accountKeyOrId);
+  if (direct) return direct;
 
   try {
     const custom = await getCustomAccounts(env);

@@ -13,6 +13,12 @@ Cualquier funcionalidad registrada aquí está blindada: ninguna IA puede elimin
 
 ---
 
+### Versión 1.13.1 — Integración de Cuenta Cloudflare `soporte@byfiocr.com`
+- **Cuenta Integrada en `_cf.ts` & `visualdb-accounts.ts`**:
+  - Registro oficial de `soporte@byfiocr.com` (`120a73f9f1f625a8b5bc08221add2933`) como cuenta integrada (`soporte`), exponiendo su base de datos D1 (`byfio-agent-db`) dentro del catálogo multi-cuenta y selector de proyectos.
+
+---
+
 ### Versión 1.13.0 — Proyectos Multi-Cuenta VisualDB, Gestión de Cuentas Cloudflare y Panel Sin Asignar
 - **Gestión de Proyectos Multi-Cuenta (`functions/api/visualdb-projects.ts` & `src/components/modals/ProjectModal.tsx`)**:
   - Creación, edición y eliminación de proyectos en VisualDB persistidos en Cloudflare KV (`GSOFT_VISUALDB_KV`).

@@ -5,6 +5,9 @@ export interface D1Database {
   file_size?: number;
   created_at?: string;
   jurisdiction?: string;
+  accountKey?: string;
+  accountName?: string;
+  accountEmail?: string;
 }
 
 export interface PagesProject {
@@ -49,13 +52,37 @@ export interface AuthState {
   user: string | null;
 }
 
-export type AccountKey = "anders" | "george";
+export type AccountKey = string;
 
 export interface CloudflareAccountInfo {
   key: AccountKey;
   name: string;
   email: string;
   accountId: string;
+  isBuiltIn?: boolean;
+}
+
+export interface ProjectDatabaseRef {
+  dbUuid: string;
+  accountKey: string;
+  dbName?: string;
+  accountEmail?: string;
+}
+
+export interface VisualProject {
+  id: string;
+  name: string;
+  description?: string;
+  color: string;
+  databases: ProjectDatabaseRef[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AccountFetchError {
+  accountKey: string;
+  email: string;
+  error: string;
 }
 
 export interface NeuronLogItem {

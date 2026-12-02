@@ -1,22 +1,18 @@
 import React, { useState, useEffect } from "react";
 import { getStoredToken, clearStoredToken, verifyToken } from "./services/auth";
 import { useVisualDB } from "./hooks/useVisualDB";
+import { useProjects, dbCompositeKey } from "./hooks/useProjects";
 import { mutateRow } from "./services/api";
+import { D1Database, VisualProject } from "./types";
 import { LoginModal } from "./components/LoginModal";
 import { Navbar } from "./components/Navbar";
 import { ProjectSelector } from "./components/ProjectSelector";
 import { TableSidebar } from "./components/TableSidebar";
 import { TableView } from "./components/TableView";
-import { RowEditModal } from "./components/RowEditModal";
-import { RowInsertModal } from "./components/RowInsertModal";
-import { SchemaModal } from "./components/SchemaModal";
-import { SqlConsoleModal } from "./components/SqlConsoleModal";
 import { AiStatusBanner } from "./components/AiStatusBanner";
-import { JsonViewerModal } from "./components/JsonViewerModal";
-import { DbMetricsModal } from "./components/DbMetricsModal";
 import { R2StorageView } from "./components/R2StorageView";
 import { KvStorageView } from "./components/KvStorageView";
-import { AiNeuronsModal } from "./components/AiNeuronsModal";
+import { AppModals } from "./components/AppModals";
 
 export const App: React.FC = () => {
   const [token, setToken] = useState<string | null>(getStoredToken());
@@ -30,8 +26,11 @@ export const App: React.FC = () => {
   const [isViewingMetrics, setIsViewingMetrics] = useState(false);
   const [isViewingNeurons, setIsViewingNeurons] = useState(false);
   const [jsonModal, setJsonModal] = useState<{ title: string; data: string } | null>(null);
+  const [projectModal, setProjectModal] = useState<{ open: boolean; editing: VisualProject | null }>({ open: false, editing: null });
+  const [isAccountModalOpen, setIsAccountModalOpen] = useState(false);
 
   const db = useVisualDB();
+  const proj = useProjects();
   const isAiDb = db.selectedDb?.name === "byfio-agent-db" || (db.selectedDb?.name.includes("agent") ?? false);
   const isR2Db = db.selectedDb?.name === "byfiocr-r2-db";
   const isByfioDb = db.selectedDb?.name === "byfiocr-v2-db" || isR2Db || db.selectedDb?.name === "byfiocr-db";
@@ -41,25 +40,42 @@ export const App: React.FC = () => {
       const existing = getStoredToken();
       if (existing && (await verifyToken(existing))) {
         setToken(existing);
-        db.loadDatabases();
+        await proj.loadProjectsAndCatalog();
       } else { clearStoredToken(); setToken(null); }
       setIsAuthChecking(false);
     })();
   }, []);
 
-  const switchTableCleanly = (tableName: string) => {
-    db.setSearch(""); db.setPage(1); db.setSelectedTable(tableName);
-  };
+  useEffect(() => {
+    if (proj.loadingProjects) return;
+    const list = proj.visibleDatabases;
+    const stillVisible = db.selectedDb && list.some((d) => dbCompositeKey(d.accountKey, d.uuid) === dbCompositeKey(db.selectedDb?.accountKey, db.selectedDb?.uuid || ""));
+    if (!stillVisible) {
+      const preferred = list.find((d) => d.name === "byfiocr-v2-db") || list.find((d) => d.name === "byfiocr-db") || list[0] || null;
+      db.setSelectedDb(preferred);
+    }
+  }, [proj.visibleDatabases, proj.loadingProjects, proj.activeProjectId]);
+
+  const switchTableCleanly = (tableName: string) => { db.setSearch(""); db.setPage(1); db.setSelectedTable(tableName); };
 
   const mutateAndReload = async (action: "insert" | "update", record: any, pkCol?: string, pkVal?: any) => {
     if (!db.selectedDb || !db.selectedTable) return;
-    await mutateRow({ dbId: db.selectedDb.uuid, table: db.selectedTable, action, record, pkColumn: pkCol, pkValue: pkVal });
+    await mutateRow({ dbId: db.selectedDb.uuid, table: db.selectedTable, action, record, pkColumn: pkCol, pkValue: pkVal, account: db.selectedDb.accountKey });
     await db.loadTableData();
   };
 
   const handleCellSave = async (row: Record<string, any>, col: string, val: any) => {
     const pk = db.columns.find((c) => c.pk === 1) || db.columns[0];
     await mutateAndReload("update", { [col]: val }, pk.name, row[pk.name]);
+  };
+
+  const jumpToDatabase = (predicate: (d: D1Database) => boolean) => {
+    setMainTab("database");
+    const target = proj.visibleDatabases.find(predicate) || proj.allDatabases.find(predicate);
+    if (!target) return;
+    const owner = proj.projects.find((p) => p.databases.some((r) => dbCompositeKey(r.accountKey, r.dbUuid) === dbCompositeKey(target.accountKey, target.uuid)));
+    proj.selectProject(owner ? owner.id : "unassigned");
+    db.setSelectedDb(target);
   };
 
   if (isAuthChecking) {
@@ -70,17 +86,18 @@ export const App: React.FC = () => {
     );
   }
 
-  if (!token) return <LoginModal onSuccess={(t, u) => { setToken(t); setUser(u); db.loadDatabases(); }} />;
+  if (!token) return <LoginModal onSuccess={(t, u) => { setToken(t); setUser(u); proj.loadProjectsAndCatalog(); }} />;
 
   return (
     <div className="min-h-screen flex flex-col bg-[#121212] text-neutral-100 font-sans">
       <Navbar
         selectedDb={db.selectedDb}
         account={db.account}
+        accounts={proj.accounts}
         onSwitchAccount={db.switchAccount}
         onOpenSql={() => setIsViewingSql(true)}
-        onSelectMainDb={() => { setMainTab("database"); db.selectMainDb(); }}
-        onSelectAiDb={() => { setMainTab("database"); db.selectAiDb(); }}
+        onSelectMainDb={() => jumpToDatabase((d) => d.name === "byfiocr-v2-db" || d.name === "byfiocr-db")}
+        onSelectAiDb={() => { jumpToDatabase((d) => d.name === "byfio-agent-db" || d.name.includes("agent")); db.checkAiApi(); }}
         onOpenNeuronsHistory={() => { setIsViewingNeurons(true); db.checkAiApi(); }}
         activeTab={mainTab}
         onSelectR2={() => setMainTab("r2")}
@@ -90,114 +107,113 @@ export const App: React.FC = () => {
       />
 
       {mainTab === "r2" ? (
-        <R2StorageView
-          account={db.account}
-          onSwitchAccount={db.switchAccount}
-          dbMetrics={db.metrics}
-          selectedDbName={db.selectedDb?.name}
-          onOpenDbMetrics={() => setIsViewingMetrics(true)}
-        />
+        <R2StorageView account={db.account} accounts={proj.accounts} onSwitchAccount={db.switchAccount} dbMetrics={db.metrics} selectedDbName={db.selectedDb?.name} onOpenDbMetrics={() => setIsViewingMetrics(true)} />
       ) : mainTab === "kv" ? (
-        <KvStorageView
-          account={db.account}
-          onSwitchAccount={db.switchAccount}
-        />
+        <KvStorageView account={db.account} accounts={proj.accounts} onSwitchAccount={db.switchAccount} />
       ) : (
         <>
           <ProjectSelector
-            databases={db.databases}
+            projects={proj.projects}
+            activeProjectId={proj.activeProjectId}
+            activeProject={proj.activeProject}
+            unassignedCount={proj.unassignedDatabases.length}
+            accountsCount={proj.accounts.length}
+            databases={proj.visibleDatabases}
             selectedDb={db.selectedDb}
             metrics={db.metrics}
             loadingMetrics={db.loadingMetrics}
-            onSelect={(d) => db.setSelectedDb(d)}
-            onRefresh={() => { db.loadDatabases(); if (db.selectedDb) db.loadMetrics(db.selectedDb.uuid); }}
+            loading={db.loading || proj.loadingProjects}
+            onSelectProject={proj.selectProject}
+            onCreateProject={() => setProjectModal({ open: true, editing: null })}
+            onEditProject={(p) => setProjectModal({ open: true, editing: p })}
+            onOpenAccounts={() => setIsAccountModalOpen(true)}
+            onSelectDb={(d) => db.setSelectedDb(d)}
+            onRefresh={() => { proj.loadProjectsAndCatalog(); if (db.selectedDb) db.loadMetrics(db.selectedDb.uuid, db.selectedDb.accountKey); }}
             onOpenMetrics={() => setIsViewingMetrics(true)}
-            loading={db.loading}
           />
-          {isAiDb && (
-            <AiStatusBanner
-              online={db.aiOnline}
-              metrics={db.aiMetrics}
-              onRefresh={db.checkAiApi}
-              onOpenNeuronsHistory={() => { setIsViewingNeurons(true); db.checkAiApi(); }}
-            />
-          )}
-
+          {isAiDb && <AiStatusBanner online={db.aiOnline} metrics={db.aiMetrics} onRefresh={db.checkAiApi} onOpenNeuronsHistory={() => { setIsViewingNeurons(true); db.checkAiApi(); }} />}
           <div className="flex-1 flex flex-col lg:flex-row min-h-0">
             <TableSidebar
               tables={db.tables}
               selectedTable={db.selectedTable}
-              onSelectTable={(t) => switchTableCleanly(t)}
+              onSelectTable={switchTableCleanly}
               onOpenUsersDirectly={isByfioDb ? () => switchTableCleanly("registered_users") : undefined}
               onOpenVentasDirectly={isByfioDb ? () => switchTableCleanly("orders") : undefined}
               isR2Db={isR2Db}
               loading={db.loadingTables}
             />
-        <TableView
-          tableName={db.selectedTable}
-          isR2Db={isR2Db}
-          columns={db.columns}
-          rows={db.rows}
-          totalRows={db.totalRows}
-          page={db.page}
-          limit={db.limit}
-          search={db.search}
-          loading={db.loading}
-          error={db.error}
-          onClearError={() => db.setError(null)}
-          onPageChange={db.setPage}
-          onSearchChange={db.setSearch}
-          onRefresh={db.loadTableData}
-          onOpenInsert={() => setIsInserting(true)}
-          onOpenSchema={() => setIsViewingSchema(true)}
-          onEditRow={(row) => setEditingRow(row)}
-          onDeleteRow={async (row) => {
-            const pk = db.columns.find((c) => c.pk === 1) || db.columns[0];
-            if (window.confirm(`¿Eliminar registro con ${pk.name} = "${row[pk.name]}"?`)) {
-              try {
-                await db.deleteRow(pk.name, row[pk.name]);
-              } catch (err: any) {
-                alert(`Error al eliminar: ${err.message}`);
-              }
-            }
-          }}
-          onInspectJson={(title, data) => setJsonModal({ title, data })}
-          onCellSave={handleCellSave}
-          onFilterByUser={(userId) => { db.setSelectedTable("orders"); db.setSearch(userId); db.setPage(1); }}
-        />
-      </div>
-      </>
+            <TableView
+              tableName={db.selectedTable}
+              isR2Db={isR2Db}
+              columns={db.columns}
+              rows={db.rows}
+              totalRows={db.totalRows}
+              page={db.page}
+              limit={db.limit}
+              search={db.search}
+              loading={db.loading}
+              error={db.error || proj.projectsError}
+              onClearError={() => db.setError(null)}
+              onPageChange={db.setPage}
+              onSearchChange={db.setSearch}
+              onRefresh={db.loadTableData}
+              onOpenInsert={() => setIsInserting(true)}
+              onOpenSchema={() => setIsViewingSchema(true)}
+              onEditRow={(row) => setEditingRow(row)}
+              onDeleteRow={async (row) => {
+                const pk = db.columns.find((c) => c.pk === 1) || db.columns[0];
+                if (window.confirm(`¿Eliminar registro con ${pk.name} = "${row[pk.name]}"?`)) {
+                  try { await db.deleteRow(pk.name, row[pk.name]); } catch (err: any) { alert(`Error al eliminar: ${err.message}`); }
+                }
+              }}
+              onInspectJson={(title, data) => setJsonModal({ title, data })}
+              onCellSave={handleCellSave}
+              onFilterByUser={(userId) => { db.setSelectedTable("orders"); db.setSearch(userId); db.setPage(1); }}
+            />
+          </div>
+        </>
       )}
 
-      {isViewingMetrics && (
-        <DbMetricsModal
-          metrics={db.metrics}
-          loading={db.loadingMetrics}
-          onRefresh={() => { if (db.selectedDb) db.loadMetrics(db.selectedDb.uuid); }}
-          onClose={() => setIsViewingMetrics(false)}
-        />
-      )}
-      {isViewingNeurons && (
-        <AiNeuronsModal
-          metrics={db.aiMetrics}
-          daily={db.aiDaily}
-          logs={db.aiNeuronLogs}
-          loading={false}
-          onRefresh={db.checkAiApi}
-          onClose={() => setIsViewingNeurons(false)}
-        />
-      )}
-      {jsonModal && <JsonViewerModal title={jsonModal.title} jsonData={jsonModal.data} onClose={() => setJsonModal(null)} />}
-      {editingRow && db.selectedTable && (
-        <RowEditModal tableName={db.selectedTable} columns={db.columns} initialData={editingRow} onClose={() => setEditingRow(null)} onSave={(rec, col, val) => mutateAndReload("update", rec, col, val)} />
-      )}
-      {isInserting && db.selectedTable && (
-        <RowInsertModal tableName={db.selectedTable} columns={db.columns} onClose={() => setIsInserting(false)} onSave={(rec) => mutateAndReload("insert", rec)} />
-      )}
-      {isViewingSchema && db.selectedTable && <SchemaModal tableName={db.selectedTable} columns={db.columns} onClose={() => setIsViewingSchema(false)} />}
-      {isViewingSql && db.selectedDb && (
-        <SqlConsoleModal dbId={db.selectedDb.uuid} dbName={db.selectedDb.name} tableName={db.selectedTable} onClose={() => setIsViewingSql(false)} onQuerySuccess={db.loadTableData} />
-      )}
+      <AppModals
+        selectedDb={db.selectedDb}
+        selectedTable={db.selectedTable}
+        columns={db.columns}
+        metrics={db.metrics}
+        loadingMetrics={db.loadingMetrics}
+        isViewingMetrics={isViewingMetrics}
+        setIsViewingMetrics={setIsViewingMetrics}
+        onRefreshMetrics={() => { if (db.selectedDb) db.loadMetrics(db.selectedDb.uuid, db.selectedDb.accountKey); }}
+        isViewingNeurons={isViewingNeurons}
+        setIsViewingNeurons={setIsViewingNeurons}
+        aiMetrics={db.aiMetrics}
+        aiDaily={db.aiDaily}
+        aiNeuronLogs={db.aiNeuronLogs}
+        onRefreshAi={db.checkAiApi}
+        jsonModal={jsonModal}
+        setJsonModal={setJsonModal}
+        editingRow={editingRow}
+        setEditingRow={setEditingRow}
+        isInserting={isInserting}
+        setIsInserting={setIsInserting}
+        isViewingSchema={isViewingSchema}
+        setIsViewingSchema={setIsViewingSchema}
+        isViewingSql={isViewingSql}
+        setIsViewingSql={setIsViewingSql}
+        onMutate={mutateAndReload}
+        onLoadTableData={db.loadTableData}
+        projectModal={projectModal}
+        onCloseProjectModal={() => setProjectModal({ open: false, editing: null })}
+        isAccountModalOpen={isAccountModalOpen}
+        onOpenAccountModal={() => setIsAccountModalOpen(true)}
+        onCloseAccountModal={() => setIsAccountModalOpen(false)}
+        allDatabases={proj.allDatabases}
+        accounts={proj.accounts}
+        dbProjectNamesMap={proj.dbProjectNamesMap}
+        onSaveProject={proj.saveProject}
+        onDeleteProject={proj.removeProject}
+        onAddAccount={proj.addAccount}
+        onDeleteAccount={proj.removeAccount}
+      />
     </div>
   );
 };

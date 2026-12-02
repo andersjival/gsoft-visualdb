@@ -4,11 +4,12 @@ import {
   Download, Eye, Copy, Check, ShieldCheck, AlertCircle, FileText,
   Image as ImageIcon, Zap, ChevronRight, X
 } from "lucide-react";
-import { R2StorageData, R2ObjectItem, DbPlanMetrics, AccountKey } from "../types";
+import { R2StorageData, R2ObjectItem, DbPlanMetrics, AccountKey, CloudflareAccountInfo } from "../types";
 import { fetchR2Storage } from "../services/api";
 
 interface R2StorageViewProps {
   account: AccountKey;
+  accounts?: CloudflareAccountInfo[];
   onSwitchAccount: (acc: AccountKey) => void;
   dbMetrics: DbPlanMetrics | null;
   selectedDbName?: string;
@@ -17,6 +18,7 @@ interface R2StorageViewProps {
 
 export const R2StorageView: React.FC<R2StorageViewProps> = ({
   account,
+  accounts = [],
   onSwitchAccount,
   dbMetrics,
   selectedDbName = "byfiocr-db",
@@ -94,8 +96,14 @@ export const R2StorageView: React.FC<R2StorageViewProps> = ({
               onChange={(e) => onSwitchAccount(e.target.value as AccountKey)}
               className="text-[11px] font-mono bg-transparent text-[#3ecf8e] outline-none cursor-pointer font-medium"
             >
-              <option value="george" className="bg-[#1c1c1c] text-white">George Anders</option>
-              <option value="anders" className="bg-[#1c1c1c] text-white">Anders Jival</option>
+              {accounts.length > 0 ? accounts.map((acc) => (
+                <option key={acc.key} value={acc.key} className="bg-[#1c1c1c] text-white">{acc.email}</option>
+              )) : (
+                <>
+                  <option value="george" className="bg-[#1c1c1c] text-white">George Anders</option>
+                  <option value="anders" className="bg-[#1c1c1c] text-white">Anders Jival</option>
+                </>
+              )}
             </select>
           </div>
 

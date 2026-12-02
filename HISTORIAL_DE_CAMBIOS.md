@@ -13,6 +13,20 @@ Cualquier funcionalidad registrada aquí está blindada: ninguna IA puede elimin
 
 ---
 
+### Versión 1.13.0 — Proyectos Multi-Cuenta VisualDB, Gestión de Cuentas Cloudflare y Panel Sin Asignar
+- **Gestión de Proyectos Multi-Cuenta (`functions/api/visualdb-projects.ts` & `src/components/modals/ProjectModal.tsx`)**:
+  - Creación, edición y eliminación de proyectos en VisualDB persistidos en Cloudflare KV (`GSOFT_VISUALDB_KV`).
+  - Selector interactivo con búsqueda y filtro por cuenta (`ProjectDbChecklist.tsx`) mostrando cada base de datos junto al correo Cloudflare al que pertenece.
+  - Posibilidad de agrupar en un mismo proyecto bases de datos de múltiples cuentas Cloudflare distintas.
+- **Panel Limpio & Sección "Sin asignar" (`src/components/ProjectSelector.tsx` & `src/hooks/useProjects.ts`)**:
+  - La barra superior muestra exclusivamente las bases de datos del proyecto seleccionado, evitando confusión con bases ajenas.
+  - Pestaña dinámica `Sin asignar` donde permanecen todas las bases de datos que aún no pertenecen a ningún proyecto.
+- **Gestión de Cuentas Cloudflare (`functions/api/visualdb-accounts.ts`, `functions/api/all-databases.ts` & `src/components/modals/AccountModal.tsx`)**:
+  - Alta y eliminación de cuentas Cloudflare adicionales con validación en vivo contra D1 API y almacenamiento seguro de tokens en servidor (nunca expuestos en frontend).
+  - Enrutamiento transparente multi-cuenta en `_cf.ts`, `useVisualDB.ts` y `SqlConsoleModal.tsx`.
+
+---
+
 ### Versión 1.12.0 — Unificación de Pedidos en Orders y Eliminación de Vista Ventas
 - **Reconfiguración de Accesos Directos a `orders`**:
   - `src/App.tsx`: redirección del acceso rápido `onOpenVentasDirectly` y del filtro por cliente `onFilterByUser` directamente hacia la tabla física `orders`.

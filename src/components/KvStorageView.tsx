@@ -2,16 +2,18 @@ import React, { useState, useEffect } from "react";
 import {
   Layers, RefreshCw, Key, AlertCircle, Copy, Check, Eye, Search, Box
 } from "lucide-react";
-import { KvStorageData, AccountKey } from "../types";
+import { KvStorageData, AccountKey, CloudflareAccountInfo } from "../types";
 import { fetchKvStorage } from "../services/api";
 
 interface KvStorageViewProps {
   account: AccountKey;
+  accounts?: CloudflareAccountInfo[];
   onSwitchAccount: (acc: AccountKey) => void;
 }
 
 export const KvStorageView: React.FC<KvStorageViewProps> = ({
   account,
+  accounts = [],
   onSwitchAccount
 }) => {
   const [data, setData] = useState<KvStorageData | null>(null);
@@ -114,8 +116,14 @@ export const KvStorageView: React.FC<KvStorageViewProps> = ({
               onChange={(e) => onSwitchAccount(e.target.value as AccountKey)}
               className="text-[11px] font-mono bg-transparent text-[#3ecf8e] outline-none cursor-pointer font-medium"
             >
-              <option value="george" className="bg-[#1c1c1c] text-white">George Anders</option>
-              <option value="anders" className="bg-[#1c1c1c] text-white">Anders Jival</option>
+              {accounts.length > 0 ? accounts.map((acc) => (
+                <option key={acc.key} value={acc.key} className="bg-[#1c1c1c] text-white">{acc.email}</option>
+              )) : (
+                <>
+                  <option value="george" className="bg-[#1c1c1c] text-white">George Anders</option>
+                  <option value="anders" className="bg-[#1c1c1c] text-white">Anders Jival</option>
+                </>
+              )}
             </select>
           </div>
 

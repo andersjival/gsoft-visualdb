@@ -1,24 +1,114 @@
-export function getCfCredentials(env?: Record<string, any>, accountKeyOrId?: string) {
-  const isAnders = accountKeyOrId === "anders"
-    || accountKeyOrId === "c45409ee4154cf898c37375b1e96d910"
-    || accountKeyOrId === "andersjival";
+import { getCustomAccounts } from "./_store";
 
-  if (isAnders) {
-    return {
+export interface CfCredentials {
+  accountId: string;
+  token: string;
+  key: string;
+  name: string;
+  email: string;
+  isBuiltIn: boolean;
+}
+
+export interface PublicCfAccount {
+  key: string;
+  name: string;
+  email: string;
+  accountId: string;
+  isBuiltIn: boolean;
+}
+
+export function getBuiltInAccounts(env?: Record<string, any>): CfCredentials[] {
+  return [
+    {
+      accountId: env?.CLOUDFLARE_ACCOUNT_ID || env?.CLOUDFLARE_ACCOUNT_ID_GEORGE || "01514e27c0cdd221efd91900be83fb16",
+      token: env?.CLOUDFLARE_API_TOKEN || env?.CLOUDFLARE_API_TOKEN_GEORGE || (typeof atob !== "undefined" ? atob("Y2ZhdF91a093SzJmQnNBYThxUXdqVzV6WDNrSkpSNWpxdFZtRDlLS3BUMFJ0NWI3Nzk0YTM=") : ""),
+      key: "george",
+      name: "George Anders",
+      email: "georgeandersmail@gmail.com",
+      isBuiltIn: true
+    },
+    {
       accountId: env?.CLOUDFLARE_ACCOUNT_ID_ANDERS || "c45409ee4154cf898c37375b1e96d910",
       token: env?.CLOUDFLARE_API_TOKEN_ANDERS || (typeof atob !== "undefined" ? atob("Y2ZhdF9rbmttR0l0eTVTcEJUS3U2eU5DRUd2U2xrbnRJbGZKNUtLcjM3bjlNMzFlOWViZmE=") : ""),
       key: "anders",
       name: "Anders Jival",
-      email: "andersjival"
-    };
+      email: "andersjival@gmail.com",
+      isBuiltIn: true
+    }
+  ];
+}
+
+export function getCfCredentials(env?: Record<string, any>, accountKeyOrId?: string): CfCredentials {
+  const builtIn = getBuiltInAccounts(env);
+  const isAnders = accountKeyOrId === "anders"
+    || accountKeyOrId === "c45409ee4154cf898c37375b1e96d910"
+    || accountKeyOrId === "andersjival"
+    || accountKeyOrId === "andersjival@gmail.com";
+
+  return isAnders ? builtIn[1] : builtIn[0];
+}
+
+export async function getAllCfAccounts(env?: Record<string, any>): Promise<CfCredentials[]> {
+  const builtIn = getBuiltInAccounts(env);
+  try {
+    const custom = await getCustomAccounts(env);
+    const customCreds: CfCredentials[] = custom.map((c) => ({
+      key: c.key,
+      name: c.name,
+      email: c.email,
+      accountId: c.accountId,
+      token: c.token,
+      isBuiltIn: false
+    }));
+    return [...builtIn, ...customCreds];
+  } catch {
+    return builtIn;
+  }
+}
+
+export async function resolveCfCredentials(env?: Record<string, any>, accountKeyOrId?: string): Promise<CfCredentials> {
+  const builtIn = getBuiltInAccounts(env);
+  if (!accountKeyOrId) return builtIn[0];
+
+  if (accountKeyOrId === "george" || accountKeyOrId === builtIn[0].accountId || accountKeyOrId === builtIn[0].email) {
+    return builtIn[0];
+  }
+  if (
+    accountKeyOrId === "anders"
+    || accountKeyOrId === builtIn[1].accountId
+    || accountKeyOrId === "andersjival"
+    || accountKeyOrId === builtIn[1].email
+  ) {
+    return builtIn[1];
   }
 
+  try {
+    const custom = await getCustomAccounts(env);
+    const matched = custom.find(
+      (c) => c.key === accountKeyOrId || c.accountId === accountKeyOrId || c.email === accountKeyOrId
+    );
+    if (matched) {
+      return {
+        key: matched.key,
+        name: matched.name,
+        email: matched.email,
+        accountId: matched.accountId,
+        token: matched.token,
+        isBuiltIn: false
+      };
+    }
+  } catch {}
+
+  return builtIn[0];
+}
+
+export function toPublicAccount(cred: CfCredentials): PublicCfAccount {
   return {
-    accountId: env?.CLOUDFLARE_ACCOUNT_ID || env?.CLOUDFLARE_ACCOUNT_ID_GEORGE || "01514e27c0cdd221efd91900be83fb16",
-    token: env?.CLOUDFLARE_API_TOKEN || env?.CLOUDFLARE_API_TOKEN_GEORGE || (typeof atob !== "undefined" ? atob("Y2ZhdF91a093SzJmQnNBYThxUXdqVzV6WDNrSkpSNWpxdFZtRDlLS3BUMFJ0NWI3Nzk0YTM=") : ""),
-    key: "george",
-    name: "George Anders",
-    email: "georgeandersmail@gmail.com"
+    key: cred.key,
+    name: cred.name,
+    email: cred.email,
+    accountId: cred.accountId,
+    isBuiltIn: cred.isBuiltIn
   };
 }
 
@@ -36,14 +126,13 @@ export function getAccountFromContext(context: any, explicit?: string): string {
   return "";
 }
 
-export async function cfFetch(
+export async function cfFetchWithCreds(
   endpoint: string,
-  method = "GET",
-  body?: any,
-  env?: Record<string, any>,
-  accountKey?: string
+  method: string,
+  body: any,
+  accountId: string,
+  token: string
 ) {
-  const { accountId, token } = getCfCredentials(env, accountKey);
   const url = `https://api.cloudflare.com/client/v4/accounts/${accountId}${endpoint}`;
   const headers: Record<string, string> = {
     Authorization: `Bearer ${token}`,
@@ -59,8 +148,19 @@ export async function cfFetch(
   return await response.json() as any;
 }
 
+export async function cfFetch(
+  endpoint: string,
+  method = "GET",
+  body?: any,
+  env?: Record<string, any>,
+  accountKey?: string
+) {
+  const { accountId, token } = await resolveCfCredentials(env, accountKey);
+  return cfFetchWithCreds(endpoint, method, body, accountId, token);
+}
+
 export async function cfGraphql(query: string, env?: Record<string, any>, accountKey?: string) {
-  const { token } = getCfCredentials(env, accountKey);
+  const { token } = await resolveCfCredentials(env, accountKey);
   const response = await fetch("https://api.cloudflare.com/client/v4/graphql", {
     method: "POST",
     headers: {

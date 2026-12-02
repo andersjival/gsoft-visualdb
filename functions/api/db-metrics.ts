@@ -1,5 +1,5 @@
 import { verifySessionToken } from "./_auth";
-import { cfFetch, cfGraphql, getCfCredentials, getAccountFromContext } from "./_cf";
+import { cfFetch, cfGraphql, resolveCfCredentials, getAccountFromContext } from "./_cf";
 
 function formatBytes(bytes: number): string {
   if (bytes === 0) return "0 B";
@@ -32,7 +32,7 @@ export const onRequestGet = async (context: any) => {
 
   try {
     const accountKey = getAccountFromContext(context);
-    const { accountId } = getCfCredentials(context.env, accountKey);
+    const { accountId } = await resolveCfCredentials(context.env, accountKey);
 
     // 1. Live Database Info (file_size, num_tables, etc.)
     const dbRes = await cfFetch(`/d1/database/${dbId}`, "GET", null, context.env, accountKey);

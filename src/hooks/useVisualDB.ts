@@ -1,11 +1,27 @@
 import { useState, useEffect, useCallback } from "react";
-import { D1Database, TableSummary, TableColumn, AiApiMetrics, DbPlanMetrics, AccountKey, DailyNeuronItem, NeuronLogItem } from "../types";
-import { fetchDatabases, fetchTables, fetchTableData, mutateRow, fetchAiStatus, fetchDbMetrics, getActiveAccount, setActiveAccount } from "../services/api";
+import {
+  D1Database,
+  TableSummary,
+  TableColumn,
+  AiApiMetrics,
+  DbPlanMetrics,
+  AccountKey,
+  DailyNeuronItem,
+  NeuronLogItem
+} from "../types";
+import {
+  fetchTables,
+  fetchTableData,
+  mutateRow,
+  fetchAiStatus,
+  fetchDbMetrics,
+  getActiveAccount,
+  setActiveAccount
+} from "../services/api";
 
 export function useVisualDB() {
   const [account, setAccount] = useState<AccountKey>(getActiveAccount());
-  const [databases, setDatabases] = useState<D1Database[]>([]);
-  const [selectedDb, setSelectedDb] = useState<D1Database | null>(null);
+  const [selectedDb, setSelectedDbState] = useState<D1Database | null>(null);
   const [tables, setTables] = useState<TableSummary[]>([]);
   const [selectedTable, setSelectedTable] = useState<string | null>(null);
 
@@ -30,12 +46,36 @@ export function useVisualDB() {
   const [metrics, setMetrics] = useState<DbPlanMetrics | null>(null);
   const [loadingMetrics, setLoadingMetrics] = useState(false);
 
-  const loadMetrics = useCallback(async (dbId?: string) => {
+  const setSelectedDb = useCallback((db: D1Database | null) => {
+    setSelectedDbState(db);
+    setPage(1);
+    setSearch("");
+    setSortCol("");
+    if (db?.accountKey) {
+      setActiveAccount(db.accountKey);
+      setAccount(db.accountKey);
+    }
+    if (!db) {
+      setTables([]);
+      setSelectedTable(null);
+      setRows([]);
+      setColumns([]);
+      setMetrics(null);
+    }
+  }, []);
+
+  const switchAccount = useCallback((newAccount: AccountKey) => {
+    setActiveAccount(newAccount);
+    setAccount(newAccount);
+  }, []);
+
+  const loadMetrics = useCallback(async (dbId?: string, accountKey?: string) => {
     const id = dbId || selectedDb?.uuid;
+    const acc = accountKey || selectedDb?.accountKey;
     if (!id) return;
     try {
       setLoadingMetrics(true);
-      const data = await fetchDbMetrics(id);
+      const data = await fetchDbMetrics(id, acc);
       setMetrics(data);
     } catch (err: any) {
       console.error("Error al cargar métricas:", err);
@@ -44,57 +84,20 @@ export function useVisualDB() {
     }
   }, [selectedDb]);
 
-  const loadDatabases = useCallback(async () => {
-    try {
-      setLoading(true);
-      setError(null);
-      const dbs = await fetchDatabases();
-      setDatabases(dbs);
-      const currentExists = dbs.some(d => d.uuid === selectedDb?.uuid);
-      if (!currentExists) {
-        const mainDb = dbs.find(d => d.name === "byfiocr-v2-db") || dbs.find(d => d.name === "byfiocr-db") || dbs[0] || null;
-        setSelectedDb(mainDb);
-      }
-    } catch (err: any) {
-      setError(err.message);
-    } finally {
-      setLoading(false);
-    }
-  }, [selectedDb]);
-
-  const switchAccount = useCallback(async (newAccount: AccountKey) => {
-    setActiveAccount(newAccount);
-    setAccount(newAccount);
-    setSelectedDb(null);
-    setTables([]);
-    setSelectedTable(null);
-    setRows([]);
-    setColumns([]);
-    setMetrics(null);
-    try {
-      setLoading(true);
-      setError(null);
-      const dbs = await fetchDatabases();
-      setDatabases(dbs);
-      const mainDb = dbs.find(d => d.name === "byfiocr-v2-db") || dbs.find(d => d.name === "byfiocr-db") || dbs[0] || null;
-      setSelectedDb(mainDb);
-    } catch (err: any) {
-      setError(err.message);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
   const loadTables = useCallback(async (db: D1Database) => {
     try {
       setLoadingTables(true);
       setError(null);
-      const tbls = await fetchTables(db.uuid);
+      const tbls = await fetchTables(db.uuid, db.accountKey);
       setTables(tbls);
       setSelectedTable(tbls.length > 0 ? tbls[0].name : null);
       if (tbls.length === 0) { setRows([]); setColumns([]); }
     } catch (err: any) {
       setError(err.message);
+      setTables([]);
+      setSelectedTable(null);
+      setRows([]);
+      setColumns([]);
     } finally {
       setLoadingTables(false);
     }
@@ -108,7 +111,8 @@ export function useVisualDB() {
       const data = await fetchTableData({
         dbId: selectedDb.uuid,
         table: selectedTable,
-        page, limit, search, sort: sortCol, order: sortOrder
+        page, limit, search, sort: sortCol, order: sortOrder,
+        accountKey: selectedDb.accountKey
       });
       setColumns(data.columns);
       setRows(data.rows);
@@ -131,7 +135,7 @@ export function useVisualDB() {
   useEffect(() => {
     if (selectedDb) {
       loadTables(selectedDb);
-      loadMetrics(selectedDb.uuid);
+      loadMetrics(selectedDb.uuid, selectedDb.accountKey);
       if (selectedDb.name.includes("agent")) checkAiApi();
     }
   }, [selectedDb, loadTables, loadMetrics, checkAiApi]);
@@ -140,7 +144,6 @@ export function useVisualDB() {
     if (selectedDb && selectedTable) loadTableData();
   }, [selectedDb, selectedTable, page, limit, search, sortCol, sortOrder, loadTableData]);
 
-  // Revalidación automática al enfocar o volver a la pestaña (Solución 1)
   useEffect(() => {
     let lastRevalidation = 0;
     const handleRevalidate = () => {
@@ -151,32 +154,27 @@ export function useVisualDB() {
         loadTableData();
       }
     };
-
     window.addEventListener("focus", handleRevalidate);
     document.addEventListener("visibilitychange", handleRevalidate);
-
     return () => {
       window.removeEventListener("focus", handleRevalidate);
       document.removeEventListener("visibilitychange", handleRevalidate);
     };
   }, [selectedDb, selectedTable, loadTableData]);
 
-  const selectMainDb = () => {
-    const main = databases.find(d => d.name === "byfiocr-v2-db") || databases.find(d => d.name === "byfiocr-db");
-    if (main) { setSelectedDb(main); setPage(1); setSearch(""); }
-  };
-
-  const selectAiDb = () => {
-    const aiDb = databases.find(d => d.name === "byfio-agent-db") || databases.find(d => d.name.includes("agent"));
-    if (aiDb) { setSelectedDb(aiDb); setPage(1); setSearch(""); checkAiApi(); }
-  };
-
   const deleteRow = async (pkCol: string, pkVal: any) => {
     if (!selectedDb || !selectedTable) return;
     try {
       setLoading(true);
       setError(null);
-      await mutateRow({ dbId: selectedDb.uuid, table: selectedTable, action: "delete", pkColumn: pkCol, pkValue: pkVal });
+      await mutateRow({
+        dbId: selectedDb.uuid,
+        table: selectedTable,
+        action: "delete",
+        pkColumn: pkCol,
+        pkValue: pkVal,
+        account: selectedDb.accountKey
+      });
       await loadTableData();
     } catch (err: any) {
       setError(err.message);
@@ -188,12 +186,12 @@ export function useVisualDB() {
 
   return {
     account, switchAccount,
-    databases, selectedDb, setSelectedDb, selectMainDb, selectAiDb,
+    selectedDb, setSelectedDb,
     tables, selectedTable, setSelectedTable,
     columns, rows, totalRows, page, setPage, limit, setLimit,
     search, setSearch, sortCol, setSortCol, sortOrder, setSortOrder,
     loading, loadingTables, error, setError,
-    loadDatabases, loadTableData, deleteRow,
+    loadTableData, deleteRow,
     aiOnline, aiMetrics, aiDaily, aiNeuronLogs, checkAiApi,
     metrics, loadingMetrics, loadMetrics
   };

@@ -6,6 +6,7 @@ import { QueryResultMeta } from "../types";
 interface SqlConsoleModalProps {
   dbId: string;
   dbName: string;
+  accountKey?: string;
   tableName: string | null;
   onClose: () => void;
   onQuerySuccess: () => void;
@@ -14,6 +15,7 @@ interface SqlConsoleModalProps {
 export const SqlConsoleModal: React.FC<SqlConsoleModalProps> = ({
   dbId,
   dbName,
+  accountKey,
   tableName,
   onClose,
   onQuerySuccess
@@ -32,7 +34,7 @@ export const SqlConsoleModal: React.FC<SqlConsoleModalProps> = ({
     setRunning(true);
     setError(null);
     try {
-      const res = await executeSqlQuery(dbId, sql.trim());
+      const res = await executeSqlQuery(dbId, sql.trim(), [], accountKey);
       setResults(res.results || []);
       setMeta(res.meta || null);
       onQuerySuccess();

@@ -1,10 +1,11 @@
 import React from "react";
 import { Database, Terminal, LogOut, Bot, HardDrive, ExternalLink, Cloud, Zap, Layers } from "lucide-react";
-import { D1Database, AccountKey } from "../types";
+import { D1Database, AccountKey, CloudflareAccountInfo } from "../types";
 
 interface NavbarProps {
   selectedDb: D1Database | null;
   account: AccountKey;
+  accounts: CloudflareAccountInfo[];
   onSwitchAccount: (acc: AccountKey) => void;
   onOpenSql: () => void;
   onSelectMainDb: () => void;
@@ -20,6 +21,7 @@ interface NavbarProps {
 export const Navbar: React.FC<NavbarProps> = ({
   selectedDb,
   account,
+  accounts,
   onSwitchAccount,
   onOpenSql,
   onSelectMainDb,
@@ -58,11 +60,21 @@ export const Navbar: React.FC<NavbarProps> = ({
               <select
                 value={account}
                 onChange={(e) => onSwitchAccount(e.target.value as AccountKey)}
-                title="Cambiar cuenta de Cloudflare (Anders Jival / George Anders)"
+                title="Cuenta de Cloudflare activa"
                 className="text-[11px] font-mono bg-[#202020] hover:bg-[#282828] text-[#3ecf8e] border border-[#2e2e2e] hover:border-[#3ecf8e]/50 rounded-lg px-1.5 py-0.5 outline-none cursor-pointer transition font-medium"
               >
-                <option value="anders" className="bg-[#1c1c1c] text-white">Anders Jival</option>
-                <option value="george" className="bg-[#1c1c1c] text-white">georgeandersmail@gmail.com</option>
+                {accounts.length > 0 ? (
+                  accounts.map((acc) => (
+                    <option key={acc.key} value={acc.key} className="bg-[#1c1c1c] text-white">
+                      {acc.email}
+                    </option>
+                  ))
+                ) : (
+                  <>
+                    <option value="george" className="bg-[#1c1c1c] text-white">georgeandersmail@gmail.com</option>
+                    <option value="anders" className="bg-[#1c1c1c] text-white">andersjival@gmail.com</option>
+                  </>
+                )}
               </select>
             </div>
           </div>

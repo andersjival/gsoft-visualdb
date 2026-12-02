@@ -1,5 +1,5 @@
 import { verifySessionToken } from "./_auth";
-import { cfFetch, getCfCredentials, getAccountFromContext } from "./_cf";
+import { cfFetch, resolveCfCredentials, toPublicAccount, getAccountFromContext } from "./_cf";
 
 export const onRequestGet = async (context: any) => {
   const authHeader = context.request.headers.get("Authorization");
@@ -17,7 +17,7 @@ export const onRequestGet = async (context: any) => {
     const requestedNamespace = url.searchParams.get("namespace");
     const requestedKey = url.searchParams.get("key");
     const accountKey = getAccountFromContext(context) || "george";
-    const credentials = getCfCredentials(context.env, accountKey);
+    const credentials = toPublicAccount(await resolveCfCredentials(context.env, accountKey));
 
     // 1. Listar Namespaces de KV
     const nsRes = await cfFetch("/storage/kv/namespaces?per_page=100", "GET", null, context.env, accountKey);

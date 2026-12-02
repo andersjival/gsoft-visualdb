@@ -1,5 +1,5 @@
 import { verifySessionToken } from "./_auth";
-import { cfFetch, getCfCredentials, getAccountFromContext } from "./_cf";
+import { cfFetch, resolveCfCredentials, toPublicAccount, getAccountFromContext } from "./_cf";
 
 function formatBytes(bytes: number): string {
   if (bytes === 0) return "0 B";
@@ -24,7 +24,7 @@ export const onRequestGet = async (context: any) => {
     const url = new URL(context.request.url);
     const requestedBucket = url.searchParams.get("bucket");
     const accountKey = getAccountFromContext(context) || "george"; // Prioriza george donde R2 está activo
-    const credentials = getCfCredentials(context.env, accountKey);
+    const credentials = toPublicAccount(await resolveCfCredentials(context.env, accountKey));
 
     // 1. Listar buckets en la cuenta
     const bucketsRes = await cfFetch("/r2/buckets", "GET", null, context.env, accountKey);

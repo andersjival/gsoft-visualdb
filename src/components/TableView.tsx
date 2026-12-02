@@ -5,6 +5,7 @@ import { Plus, Search, Code2, ChevronLeft, ChevronRight, Loader2, RefreshCw, Tab
 
 interface TableViewProps {
   tableName: string | null;
+  isR2Db?: boolean;
   columns: TableColumn[];
   rows: Record<string, any>[];
   totalRows: number;
@@ -27,7 +28,7 @@ interface TableViewProps {
 }
 
 export const TableView: React.FC<TableViewProps> = ({
-  tableName, columns, rows, totalRows, page, limit, search, loading, error, onClearError,
+  tableName, isR2Db = false, columns, rows, totalRows, page, limit, search, loading, error, onClearError,
   onPageChange, onSearchChange, onRefresh, onOpenInsert, onOpenSchema,
   onEditRow, onDeleteRow, onInspectJson, onCellSave, onFilterByUser
 }) => {
@@ -76,8 +77,8 @@ export const TableView: React.FC<TableViewProps> = ({
       )}
       <div className="h-14 min-h-[56px] max-h-[56px] px-4 border-b border-[#262626] flex items-center justify-between gap-3 bg-[#171717] overflow-hidden">
         <div className="flex items-center gap-2.5 min-w-0">
-          <TableIcon className="w-4 h-4 text-[#3ecf8e] flex-shrink-0" />
-          <h3 className="font-semibold text-white text-sm font-mono truncate flex items-center gap-2">
+          <TableIcon className={`w-4 h-4 flex-shrink-0 ${isR2Db ? "text-orange-400" : "text-[#3ecf8e]"}`} />
+          <h3 className={`font-semibold text-sm font-mono truncate flex items-center gap-2 ${isR2Db ? "text-orange-300" : "text-white"}`}>
             <span>{tableName}</span>
             <span className="text-[11px] font-sans px-2 py-0.5 rounded-full bg-[#242424] text-neutral-400 font-normal">
               {totalRows} filas
@@ -85,7 +86,11 @@ export const TableView: React.FC<TableViewProps> = ({
           </h3>
 
           {isVentas && (
-            <span className="hidden md:inline-flex text-[11px] font-mono px-2 py-0.5 rounded-full bg-emerald-950/60 border border-emerald-800/40 text-emerald-300 whitespace-nowrap">
+            <span className={`hidden md:inline-flex text-[11px] font-mono px-2 py-0.5 rounded-full border whitespace-nowrap ${
+              isR2Db
+                ? "bg-orange-950/60 border-orange-800/40 text-orange-300"
+                : "bg-emerald-950/60 border-emerald-800/40 text-emerald-300"
+            }`}>
               Total: ₡{ventasTotal.toLocaleString("es-CR")}
             </span>
           )}
@@ -107,7 +112,7 @@ export const TableView: React.FC<TableViewProps> = ({
               value={search}
               onChange={(e) => onSearchChange(e.target.value)}
               placeholder="Buscar..."
-              className="pl-8 pr-3 py-1.5 bg-[#1f1f1f] border border-[#333] rounded-lg text-xs text-neutral-200 placeholder-neutral-500 focus:outline-none focus:border-[#3ecf8e] w-36 sm:w-48"
+              className={`pl-8 pr-3 py-1.5 bg-[#1f1f1f] border border-[#333] rounded-lg text-xs text-neutral-200 placeholder-neutral-500 focus:outline-none w-36 sm:w-48 ${isR2Db ? "focus:border-orange-500" : "focus:border-[#3ecf8e]"}`}
             />
           </div>
           <button
@@ -115,11 +120,13 @@ export const TableView: React.FC<TableViewProps> = ({
             title="Refrescar datos"
             className="p-1.5 bg-[#222] hover:bg-[#282828] text-neutral-300 rounded-lg border border-[#333] transition"
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin text-[#3ecf8e]" : ""}`} />
+            <RefreshCw className={`w-3.5 h-3.5 ${loading ? `animate-spin ${isR2Db ? "text-orange-400" : "text-[#3ecf8e]"}` : ""}`} />
           </button>
           <button
             onClick={onOpenInsert}
-            className="flex items-center gap-1.5 px-3 py-1.5 bg-[#3ecf8e] hover:bg-[#34b27b] text-black font-semibold rounded-lg text-xs shadow transition whitespace-nowrap"
+            className={`flex items-center gap-1.5 px-3 py-1.5 text-black font-semibold rounded-lg text-xs shadow transition whitespace-nowrap ${
+              isR2Db ? "bg-orange-500 hover:bg-orange-400" : "bg-[#3ecf8e] hover:bg-[#34b27b]"
+            }`}
           >
             <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
             <span className="hidden sm:inline">Insertar Fila</span>
@@ -130,7 +137,7 @@ export const TableView: React.FC<TableViewProps> = ({
       {/* Grid Container con Posición Fija y Barra de Carga Superior Sin Saltos */}
       <div ref={scrollRef} className="flex-1 overflow-auto scrollbar-thin bg-[#121212] relative">
         {loading && (
-          <div className="absolute top-0 left-0 right-0 h-0.5 bg-[#3ecf8e] animate-pulse z-20" />
+          <div className={`absolute top-0 left-0 right-0 h-0.5 animate-pulse z-20 ${isR2Db ? "bg-orange-500" : "bg-[#3ecf8e]"}`} />
         )}
 
         <TableDataGrid
@@ -146,7 +153,7 @@ export const TableView: React.FC<TableViewProps> = ({
 
         {loading && rows.length === 0 && (
           <div className="absolute inset-0 flex items-center justify-center bg-[#121212]/80 z-10 gap-2">
-            <Loader2 className="w-5 h-5 animate-spin text-[#3ecf8e]" />
+            <Loader2 className={`w-5 h-5 animate-spin ${isR2Db ? "text-orange-400" : "text-[#3ecf8e]"}`} />
             <span className="text-xs text-neutral-400 font-mono">Cargando datos...</span>
           </div>
         )}

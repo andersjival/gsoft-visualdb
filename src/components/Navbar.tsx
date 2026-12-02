@@ -32,6 +32,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   userName
 }) => {
   const isMainActive = activeTab === "database" && (selectedDb?.name === "byfiocr-v2-db" || selectedDb?.name === "byfiocr-db");
+  const isR2DbActive = activeTab === "database" && selectedDb?.name === "byfiocr-r2-db";
   const isAiActive = activeTab === "database" && (selectedDb?.name === "byfio-agent-db" || (selectedDb?.name.includes("agent") ?? false));
   const isR2Active = activeTab === "r2";
   const isKvActive = activeTab === "kv";
@@ -75,10 +76,12 @@ export const Navbar: React.FC<NavbarProps> = ({
             className={`flex items-center gap-1.5 px-3 py-1.5 sm:px-4 sm:py-2 rounded-xl text-xs font-semibold transition border ${
               isMainActive
                 ? "bg-[#3ecf8e]/15 text-[#3ecf8e] border-[#3ecf8e]/60 ring-1 ring-[#3ecf8e]/30 shadow-sm"
-                : "bg-[#202020] hover:bg-[#262626] text-neutral-300 border-[#2e2e2e] hover:text-white"
+                : isR2DbActive
+                  ? "bg-orange-500/15 text-orange-400 border-orange-500/60 ring-1 ring-orange-500/30 shadow-sm"
+                  : "bg-[#202020] hover:bg-[#262626] text-neutral-300 border-[#2e2e2e] hover:text-white"
             }`}
           >
-            <Database className={`w-3.5 h-3.5 ${isMainActive ? "text-[#3ecf8e]" : "text-neutral-400"}`} />
+            <Database className={`w-3.5 h-3.5 ${isMainActive ? "text-[#3ecf8e]" : isR2DbActive ? "text-orange-400" : "text-neutral-400"}`} />
             <span>Visualizar la base de datos</span>
           </button>
 

@@ -33,6 +33,8 @@ export const App: React.FC = () => {
 
   const db = useVisualDB();
   const isAiDb = db.selectedDb?.name === "byfio-agent-db" || (db.selectedDb?.name.includes("agent") ?? false);
+  const isR2Db = db.selectedDb?.name === "byfiocr-r2-db";
+  const isByfioDb = db.selectedDb?.name === "byfiocr-v2-db" || isR2Db || db.selectedDb?.name === "byfiocr-db";
 
   useEffect(() => {
     (async () => {
@@ -126,12 +128,14 @@ export const App: React.FC = () => {
               tables={db.tables}
               selectedTable={db.selectedTable}
               onSelectTable={(t) => switchTableCleanly(t)}
-              onOpenUsersDirectly={(db.selectedDb?.name === "byfiocr-v2-db" || db.selectedDb?.name === "byfiocr-db") ? () => switchTableCleanly("registered_users") : undefined}
-              onOpenVentasDirectly={(db.selectedDb?.name === "byfiocr-v2-db" || db.selectedDb?.name === "byfiocr-db") ? () => switchTableCleanly("orders") : undefined}
+              onOpenUsersDirectly={isByfioDb ? () => switchTableCleanly("registered_users") : undefined}
+              onOpenVentasDirectly={isByfioDb ? () => switchTableCleanly("orders") : undefined}
+              isR2Db={isR2Db}
               loading={db.loadingTables}
             />
         <TableView
           tableName={db.selectedTable}
+          isR2Db={isR2Db}
           columns={db.columns}
           rows={db.rows}
           totalRows={db.totalRows}

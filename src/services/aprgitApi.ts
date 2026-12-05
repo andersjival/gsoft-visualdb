@@ -67,6 +67,7 @@ export async function createAprgitChange(payload: {
 export interface AprgitDeployInfo {
   triggered: boolean;
   repo?: string;
+  actionsUrl?: string;
   reason?: string;
 }
 

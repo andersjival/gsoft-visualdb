@@ -56,10 +56,20 @@ export const AprgitWorkspace: React.FC<AprgitWorkspaceProps> = ({
       </header>
 
       {a.notice && (
-        <div className="max-w-5xl mx-auto w-full px-4 sm:px-6 pt-4">
-          <div className="p-3 rounded-xl bg-emerald-950/40 border border-emerald-700/50 text-xs text-emerald-200 flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2"><CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" /><span>{a.notice}</span></div>
-            <button type="button" onClick={() => a.setNotice(null)} className="text-emerald-300 hover:text-white text-xs shrink-0 cursor-pointer">Cerrar</button>
+        <div className="sticky top-14 z-20 max-w-5xl mx-auto w-full px-4 sm:px-6 pt-3">
+          <div className="p-3.5 rounded-xl bg-emerald-950/60 border border-emerald-500/60 text-xs text-emerald-100 flex flex-wrap items-center justify-between gap-3 shadow-lg">
+            <div className="flex items-center gap-2">
+              <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+              <span className="font-medium">{a.notice.message}</span>
+            </div>
+            <div className="flex items-center gap-3 shrink-0">
+              {a.notice.url && (
+                <a href={a.notice.url} target="_blank" rel="noopener noreferrer" className="px-2.5 py-1 rounded-lg bg-emerald-400 text-black font-bold hover:bg-emerald-300 transition">
+                  Ver progreso en GitHub
+                </a>
+              )}
+              <button type="button" onClick={() => a.setNotice(null)} className="text-emerald-300 hover:text-white text-xs cursor-pointer">Cerrar</button>
+            </div>
           </div>
         </div>
       )}

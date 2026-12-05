@@ -20,6 +20,12 @@ const STATUS_NOTICE: Record<AprgitChangeStatus, string> = {
   uploaded: "Cambio marcado como Subido a producción."
 };
 
+export interface AprgitNoticeState {
+  message: string;
+  url?: string;
+  sticky?: boolean;
+}
+
 const readUrlProjectId = () => {
   if (typeof window === "undefined") return null;
   return new URLSearchParams(window.location.search).get("project");
@@ -39,12 +45,12 @@ export function useAprgit() {
   const [loading, setLoading] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<AprgitNoticeState | null>(null);
 
   const selectedProject = projects.find((p) => p.id === selectedProjectId) || null;
 
   useEffect(() => {
-    if (!notice) return;
+    if (!notice || notice.sticky) return;
     const t = setTimeout(() => setNotice(null), 6000);
     return () => clearTimeout(t);
   }, [notice]);
@@ -97,9 +103,18 @@ export function useAprgit() {
       const res = await updateAprgitChangeStatus({ projectId: selectedProjectId, id, status, rejectionComment });
       setChanges(res.changes);
       if (status === "approved" && res.deploy?.triggered) {
-        setNotice(`Aprobado y guardado. Deploy automático iniciado en GitHub (${res.deploy.repo}) sin gasto de IA.`);
+        setNotice({
+          message: `El cambio ya fue enviado a Git (${res.deploy.repo}). GitHub Actions lo está desplegando a producción sin gasto de IA.`,
+          url: res.deploy.actionsUrl,
+          sticky: true
+        });
+      } else if (status === "approved" && res.deploy && !res.deploy.triggered) {
+        setNotice({
+          message: `Aprobado y guardado (${res.deploy.reason || "sin deploy automático"}).`,
+          sticky: true
+        });
       } else {
-        setNotice(STATUS_NOTICE[status]);
+        setNotice({ message: STATUS_NOTICE[status] });
       }
     } catch (err: any) {
       setError(err.message || "No se pudo actualizar el cambio");
@@ -152,9 +167,13 @@ export function useAprgit() {
       const res = await approveAllReviewedChanges(selectedProjectId);
       setChanges(res.changes);
       if (res.deploy?.triggered) {
-        setNotice(`Cambios aprobados y deploy automático iniciado en GitHub (${res.deploy.repo}) sin gasto de IA.`);
+        setNotice({
+          message: `Los cambios aprobados ya fueron enviados a Git (${res.deploy.repo}). GitHub Actions los está desplegando sin gasto de IA.`,
+          url: res.deploy.actionsUrl,
+          sticky: true
+        });
       } else {
-        setNotice("Cambios revisados aprobados. En tu chat di «sube los aprobados de aprgit» para desplegar a producción.");
+        setNotice({ message: "Cambios revisados aprobados. En tu chat di «sube los aprobados de aprgit» para desplegar a producción.", sticky: true });
       }
     } catch (err: any) {
       setError(err.message || "Error aprobando revisados");
@@ -169,7 +188,11 @@ export function useAprgit() {
     setError(null);
     try {
       const deploy = await triggerAprgitDeploy(selectedProjectId);
-      setNotice(`Deploy automático iniciado en GitHub Actions (${deploy.repo}) sin gasto de IA.`);
+      setNotice({
+        message: `El cambio ya fue enviado a Git (${deploy.repo}). GitHub Actions lo está desplegando sin gasto de IA.`,
+        url: deploy.actionsUrl,
+        sticky: true
+      });
     } catch (err: any) {
       setError(err.message || "Error iniciando deploy en GitHub");
     } finally {
@@ -184,7 +207,7 @@ export function useAprgit() {
     try {
       const next = await markApprovedChangesUploaded(selectedProjectId);
       setChanges(next);
-      setNotice("Cambios aprobados marcados como Subido.");
+      setNotice({ message: "Cambios aprobados marcados como Subido." });
     } catch (err: any) {
       setError(err.message || "Error marcando como subidos");
     } finally {

@@ -3,6 +3,7 @@ import { buildDefaultProjectConfig, getAprgitProjectsMeta, getVisualProjects } f
 export interface AprgitDeployTriggerResult {
   triggered: boolean;
   repo?: string;
+  actionsUrl?: string;
   reason?: string;
 }
 
@@ -50,5 +51,5 @@ export async function triggerGithubDeployForProject(
     return { triggered: false, repo, reason: `GitHub API (${res.status}): ${errText.slice(0, 120)}` };
   }
 
-  return { triggered: true, repo };
+  return { triggered: true, repo, actionsUrl: `https://github.com/${repo}/actions` };
 }

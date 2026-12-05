@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from "react";
 import { GitBranch, Database, LogOut, AlertCircle, CheckCircle2, Mail } from "lucide-react";
 import { useAprgit } from "../../hooks/useAprgit";
-import { getStoredUserEmail, setStoredUserEmail } from "../../services/auth";
+import { getDefaultVisualAccountEmail, getStoredUserEmail, resolveConnectedUserEmail, setStoredUserEmail } from "../../services/auth";
 import { AprgitChangeItem, AprgitProjectSummary } from "../../types/aprgit";
 import { AprgitProjectSelector } from "./AprgitProjectSelector";
 import { AprgitProjectView } from "./AprgitProjectView";
@@ -21,7 +21,9 @@ export const AprgitWorkspace: React.FC<AprgitWorkspaceProps> = ({
   userName, onSwitchToVisualDb, onLogout
 }) => {
   const a = useAprgit();
-  const [activeEmail, setActiveEmail] = useState(() => getStoredUserEmail() || (userName && userName.includes("@") ? userName : ""));
+  const [activeEmail, setActiveEmail] = useState(
+    () => getStoredUserEmail() || (userName && userName.includes("@") ? userName : "") || getDefaultVisualAccountEmail()
+  );
   const [editingEmail, setEditingEmail] = useState(false);
   const [draftEmail, setDraftEmail] = useState("");
   const [rejectItem, setRejectItem] = useState<AprgitChangeItem | null>(null);
@@ -31,6 +33,9 @@ export const AprgitWorkspace: React.FC<AprgitWorkspaceProps> = ({
   const [isApiModalOpen, setIsApiModalOpen] = useState(false);
 
   useEffect(() => {
+    resolveConnectedUserEmail(userName && userName.includes("@") ? userName : undefined).then((email) => {
+      if (email) setActiveEmail(email);
+    });
     a.loadProjects();
     if (a.selectedProjectId) a.openProject(a.selectedProjectId);
   }, []);
@@ -124,6 +129,7 @@ export const AprgitWorkspace: React.FC<AprgitWorkspaceProps> = ({
           <AprgitProjectView
             project={a.selectedProject}
             changes={a.changes}
+            fallbackEmail={activeEmail}
             loading={a.loading}
             busyId={a.busyId}
             onBack={a.closeProject}

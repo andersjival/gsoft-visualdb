@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from "react";
-import { getStoredToken, clearStoredToken, verifyTokenInfo, getStoredUserEmail } from "./services/auth";
+import { getStoredToken, clearStoredToken, verifyTokenInfo, getStoredUserEmail, resolveConnectedUserEmail } from "./services/auth";
 import { useVisualDB } from "./hooks/useVisualDB";
 import { useProjects, dbCompositeKey } from "./hooks/useProjects";
 import { mutateRow } from "./services/api";
@@ -54,8 +54,8 @@ export const App: React.FC = () => {
         const info = await verifyTokenInfo(existing);
         if (info.valid) {
           setToken(existing);
-          const stored = getStoredUserEmail();
-          setUser(stored || info.email || info.user || null);
+          const resolvedEmail = await resolveConnectedUserEmail(info.email);
+          setUser(resolvedEmail || info.user || null);
           if (!isAprgitPath()) await proj.loadProjectsAndCatalog();
         } else { clearStoredToken(); setToken(null); }
       } else { clearStoredToken(); setToken(null); }

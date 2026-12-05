@@ -1,5 +1,13 @@
+import { getActiveAccount } from "./api";
+
 const TOKEN_STORAGE_KEY = "geosoft_visualdb_token";
 const USER_EMAIL_STORAGE_KEY = "geosoft_visualdb_user_email";
+
+const BUILTIN_ACCOUNT_EMAILS: Record<string, string> = {
+  george: "georgeandersmail@gmail.com",
+  anders: "andersjival@gmail.com",
+  soporte: "soporte@byfiocr.com"
+};
 
 export interface LoginResult {
   success: boolean;
@@ -21,6 +29,11 @@ export function clearStoredToken(): void {
   localStorage.removeItem(TOKEN_STORAGE_KEY);
 }
 
+export function getDefaultVisualAccountEmail(): string {
+  const acc = getActiveAccount();
+  return BUILTIN_ACCOUNT_EMAILS[acc] || "georgeandersmail@gmail.com";
+}
+
 export function getStoredUserEmail(): string {
   try {
     return (localStorage.getItem(USER_EMAIL_STORAGE_KEY) || "").trim().toLowerCase();
@@ -37,19 +50,48 @@ export function setStoredUserEmail(email: string): void {
   } catch {}
 }
 
+export async function detectCloudflareAccessEmail(): Promise<string> {
+  try {
+    const res = await fetch("/cdn-cgi/access/get-identity", { cache: "no-store" });
+    if (!res.ok) return "";
+    const data = await res.json().catch(() => ({}));
+    return String(data?.email || "").trim().toLowerCase();
+  } catch {
+    return "";
+  }
+}
+
+export async function resolveConnectedUserEmail(verifyEmail?: string): Promise<string> {
+  const stored = getStoredUserEmail();
+  if (stored && stored.includes("@")) return stored;
+  const fromVerify = (verifyEmail || "").trim().toLowerCase();
+  if (fromVerify && fromVerify.includes("@")) {
+    setStoredUserEmail(fromVerify);
+    return fromVerify;
+  }
+  const cfEmail = await detectCloudflareAccessEmail();
+  if (cfEmail && cfEmail.includes("@")) {
+    setStoredUserEmail(cfEmail);
+    return cfEmail;
+  }
+  const fallback = getDefaultVisualAccountEmail();
+  setStoredUserEmail(fallback);
+  return fallback;
+}
+
 export async function loginWithAccessCode(accessCode: string, email?: string): Promise<LoginResult> {
   try {
-    const cleanEmail = (email || "").trim().toLowerCase();
+    const cleanEmail = (email || "").trim().toLowerCase() || getDefaultVisualAccountEmail();
     const res = await fetch("/api/auth/login", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ accessCode, email: cleanEmail || undefined })
+      body: JSON.stringify({ accessCode, email: cleanEmail })
     });
 
     const data = await res.json();
     if (res.ok && data.success && data.token) {
       setStoredToken(data.token);
-      if (data.email || cleanEmail) setStoredUserEmail(data.email || cleanEmail);
+      setStoredUserEmail(data.email || cleanEmail);
       return { success: true, token: data.token, user: data.user, email: data.email || cleanEmail };
     }
     return { success: false, error: data.error || "Código de acceso incorrecto" };

@@ -1,13 +1,20 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { KeyRound, ShieldCheck, Eye, EyeOff, Lock, AlertCircle, Mail } from "lucide-react";
-import { getStoredUserEmail, loginWithAccessCode } from "../services/auth";
+import { detectCloudflareAccessEmail, getDefaultVisualAccountEmail, getStoredUserEmail, loginWithAccessCode } from "../services/auth";
 
 interface LoginModalProps {
   onSuccess: (token: string, user: string) => void;
 }
 
 export const LoginModal: React.FC<LoginModalProps> = ({ onSuccess }) => {
-  const [email, setEmail] = useState(() => getStoredUserEmail());
+  const [email, setEmail] = useState(() => getStoredUserEmail() || getDefaultVisualAccountEmail());
+
+  useEffect(() => {
+    if (getStoredUserEmail()) return;
+    detectCloudflareAccessEmail().then((cf) => {
+      if (cf) setEmail(cf);
+    });
+  }, []);
   const [code, setCode] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);

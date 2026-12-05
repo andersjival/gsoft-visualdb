@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from "react";
-import { getStoredToken, clearStoredToken, verifyToken } from "./services/auth";
+import { getStoredToken, clearStoredToken, verifyTokenInfo, getStoredUserEmail } from "./services/auth";
 import { useVisualDB } from "./hooks/useVisualDB";
 import { useProjects, dbCompositeKey } from "./hooks/useProjects";
 import { mutateRow } from "./services/api";
@@ -21,7 +21,7 @@ const isAprgitPath = () => typeof window !== "undefined" && /^\/aprgit(\/|$)/.te
 
 export const App: React.FC = () => {
   const [token, setToken] = useState<string | null>(getStoredToken());
-  const [user, setUser] = useState<string | null>("Anders Jival");
+  const [user, setUser] = useState<string | null>(() => getStoredUserEmail() || null);
   const [isAuthChecking, setIsAuthChecking] = useState(true);
   const [workspaceMode, setWorkspaceMode] = useState<"hub" | "visualdb" | "aprgit">(() => {
     if (isAprgitPath()) return "aprgit";
@@ -50,9 +50,14 @@ export const App: React.FC = () => {
   useEffect(() => {
     (async () => {
       const existing = getStoredToken();
-      if (existing && (await verifyToken(existing))) {
-        setToken(existing);
-        if (!isAprgitPath()) await proj.loadProjectsAndCatalog();
+      if (existing) {
+        const info = await verifyTokenInfo(existing);
+        if (info.valid) {
+          setToken(existing);
+          const stored = getStoredUserEmail();
+          setUser(stored || info.email || info.user || null);
+          if (!isAprgitPath()) await proj.loadProjectsAndCatalog();
+        } else { clearStoredToken(); setToken(null); }
       } else { clearStoredToken(); setToken(null); }
       setIsAuthChecking(false);
     })();

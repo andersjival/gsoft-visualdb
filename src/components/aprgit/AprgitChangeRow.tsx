@@ -1,5 +1,5 @@
 import React from "react";
-import { Eye, Check, XCircle, UploadCloud, CornerDownRight, Trash2 } from "lucide-react";
+import { Eye, Check, XCircle, UploadCloud, CornerDownRight, Trash2, Mail, Clock } from "lucide-react";
 import { AprgitChangeItem, AprgitChangeStatus } from "../../types/aprgit";
 
 interface AprgitChangeRowProps {
@@ -19,10 +19,36 @@ const STATUS_BADGE: Record<AprgitChangeStatus, { label: string; cls: string }> =
   uploaded: { label: "Subido", cls: "bg-purple-950/70 text-purple-300 border-purple-700/60" }
 };
 
+const USER_TAG_COLORS = [
+  "bg-amber-500/15 text-amber-300 border-amber-500/40",
+  "bg-cyan-500/15 text-cyan-300 border-cyan-500/40",
+  "bg-emerald-500/15 text-emerald-300 border-emerald-500/40",
+  "bg-violet-500/15 text-violet-300 border-violet-500/40",
+  "bg-pink-500/15 text-pink-300 border-pink-500/40"
+];
+
+function userColorCls(email: string) {
+  let hash = 0;
+  for (let i = 0; i < email.length; i++) hash = (hash * 31 + email.charCodeAt(i)) >>> 0;
+  return USER_TAG_COLORS[hash % USER_TAG_COLORS.length];
+}
+
+function formatFallbackTime(iso?: string) {
+  if (!iso) return "";
+  try {
+    return new Date(iso).toLocaleString();
+  } catch {
+    return iso;
+  }
+}
+
 export const AprgitChangeRow: React.FC<AprgitChangeRowProps> = ({
   item, isChild = false, busy, onSetStatus, onRequestReject, onDelete
 }) => {
   const badge = STATUS_BADGE[item.status] || STATUS_BADGE.pending;
+  const authorLabel = item.authorEmail || "Sin correo";
+  const computerTime = item.clientTimestamp || formatFallbackTime(item.createdAt);
+
   const rowBg = isChild
     ? "ml-5 sm:ml-8 bg-[#1a1829] border-indigo-500/40 border-l-4 border-l-indigo-400"
     : item.status === "rejected"
@@ -36,6 +62,26 @@ export const AprgitChangeRow: React.FC<AprgitChangeRowProps> = ({
 
   return (
     <div className={`p-3.5 rounded-xl border transition space-y-2 ${rowBg}`}>
+      <div className="flex items-center justify-between gap-2 flex-wrap pb-1.5 border-b border-[#242424]">
+        <div className="flex items-center gap-2 flex-wrap">
+          <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold border ${item.authorEmail ? userColorCls(item.authorEmail) : "bg-[#222] text-neutral-400 border-[#333]"}`}>
+            <Mail className="w-3 h-3 shrink-0" />
+            <span>{authorLabel}</span>
+          </span>
+          {computerTime && (
+            <span className="inline-flex items-center gap-1 text-[11px] font-mono text-neutral-400">
+              <Clock className="w-3 h-3 text-neutral-500 shrink-0" />
+              <span>{computerTime}</span>
+            </span>
+          )}
+        </div>
+        {item.lastActionBy && (
+          <span className="text-[10px] text-neutral-400 font-mono">
+            Última acción: {item.lastActionBy}{item.lastActionClientTimestamp ? ` · ${item.lastActionClientTimestamp}` : ""}
+          </span>
+        )}
+      </div>
+
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
         <div className="min-w-0 space-y-1">
           <div className="flex items-center gap-2 flex-wrap">

@@ -26,6 +26,10 @@ export interface AprgitChangeItem {
   rejectionComment?: string;
   createdAt: string;
   updatedAt: string;
+  authorEmail?: string;
+  clientTimestamp?: string;
+  lastActionBy?: string;
+  lastActionClientTimestamp?: string;
   reviewedAt?: string;
   approvedAt?: string;
   rejectedAt?: string;

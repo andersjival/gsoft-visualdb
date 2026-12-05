@@ -10,6 +10,7 @@ import {
   getVisualProjects,
   insertAprgitChange,
   markChangesUploadedD1,
+  resolveAprgitActorEmail,
   updateAprgitChangeStatusD1,
   AprgitChangeItem,
   AprgitChangeStatus
@@ -54,8 +55,11 @@ export const onRequestPost = async (context: any) => {
     const projectId = String(body.projectId || "").trim();
     if (!projectId) return aprgitJson({ success: false, error: "projectId es requerido" }, 400);
 
+    const actorEmail = await resolveAprgitActorEmail(context, body);
+    const clientTimestamp = body.clientTimestamp ? String(body.clientTimestamp).trim() : undefined;
+
     if (body.action === "approve-reviewed") {
-      const updatedCount = await approveReviewedChangesD1(projectId, context.env);
+      const updatedCount = await approveReviewedChangesD1(projectId, actorEmail, clientTimestamp, context.env);
       const next = await getAprgitChanges(projectId, context.env);
       const deploy = updatedCount > 0
         ? await triggerGithubDeployForProject(projectId, context.env).catch((e: any) => ({ triggered: false, reason: e.message }))
@@ -66,7 +70,7 @@ export const onRequestPost = async (context: any) => {
     if (body.action === "mark-uploaded") {
       const targetIds = Array.isArray(body.ids) ? body.ids.map((v: any) => String(v)) : null;
       const uploadedSha = body.uploadedCommitSha ? String(body.uploadedCommitSha).trim() : undefined;
-      const updatedCount = await markChangesUploadedD1(projectId, targetIds, uploadedSha, context.env);
+      const updatedCount = await markChangesUploadedD1(projectId, targetIds, uploadedSha, actorEmail, clientTimestamp, context.env);
       const next = await getAprgitChanges(projectId, context.env);
       return aprgitJson({ success: true, updatedCount, changes: next });
     }
@@ -84,6 +88,8 @@ export const onRequestPost = async (context: any) => {
       branch: String(body.branch || "pw").trim(),
       commitSha: body.commitSha ? String(body.commitSha).trim() : undefined,
       status: VALID_STATUSES.includes(body.status) ? body.status : "pending",
+      authorEmail: actorEmail,
+      clientTimestamp,
       createdAt: now,
       updatedAt: now
     };
@@ -111,13 +117,18 @@ export const onRequestPatch = async (context: any) => {
       return aprgitJson({ success: false, error: "Debes escribir un comentario explicando por qué se rechaza." }, 400);
     }
 
+    const actorEmail = await resolveAprgitActorEmail(context, body);
+    const clientTimestamp = body.clientTimestamp ? String(body.clientTimestamp).trim() : undefined;
+
     const updatedItem = await updateAprgitChangeStatusD1(
       {
         projectId,
         id,
         status,
         rejectionComment,
-        uploadedCommitSha: body.uploadedCommitSha ? String(body.uploadedCommitSha).trim() : undefined
+        uploadedCommitSha: body.uploadedCommitSha ? String(body.uploadedCommitSha).trim() : undefined,
+        actorEmail,
+        clientTimestamp
       },
       context.env
     );

@@ -1,4 +1,4 @@
-import { verifySessionToken } from "./_auth";
+import { verifySessionToken, verifySessionTokenPayload } from "./_auth";
 import { runD1Sql } from "./_cf";
 import { VISUALDB_KV_NAMESPACE_ID, getVisualProjects, saveVisualProjects, VisualProjectRecord } from "./_store";
 
@@ -32,6 +32,10 @@ export interface AprgitChangeItem {
   rejectionComment?: string;
   createdAt: string;
   updatedAt: string;
+  authorEmail?: string;
+  clientTimestamp?: string;
+  lastActionBy?: string;
+  lastActionClientTimestamp?: string;
   reviewedAt?: string;
   approvedAt?: string;
   rejectedAt?: string;
@@ -102,6 +106,10 @@ async function ensureSchema(env?: Record<string, any>): Promise<void> {
       rejection_comment TEXT,
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL,
+      author_email TEXT,
+      client_timestamp TEXT,
+      last_action_by TEXT,
+      last_action_client_timestamp TEXT,
       reviewed_at TEXT,
       approved_at TEXT,
       rejected_at TEXT,
@@ -119,6 +127,14 @@ async function ensureSchema(env?: Record<string, any>): Promise<void> {
     env,
     "george"
   );
+  for (const col of [
+    "author_email TEXT",
+    "client_timestamp TEXT",
+    "last_action_by TEXT",
+    "last_action_client_timestamp TEXT"
+  ]) {
+    await runD1Sql(APRGIT_D1_DATABASE_ID, `ALTER TABLE aprgit_changes ADD COLUMN ${col}`, [], env, "george").catch(() => {});
+  }
   schemaReady = true;
 }
 
@@ -154,6 +170,10 @@ function rowToChange(r: any): AprgitChangeItem {
     ...(r.rejection_comment ? { rejectionComment: r.rejection_comment } : {}),
     createdAt: r.created_at,
     updatedAt: r.updated_at,
+    ...(r.author_email ? { authorEmail: r.author_email } : {}),
+    ...(r.client_timestamp ? { clientTimestamp: r.client_timestamp } : {}),
+    ...(r.last_action_by ? { lastActionBy: r.last_action_by } : {}),
+    ...(r.last_action_client_timestamp ? { lastActionClientTimestamp: r.last_action_client_timestamp } : {}),
     ...(r.reviewed_at ? { reviewedAt: r.reviewed_at } : {}),
     ...(r.approved_at ? { approvedAt: r.approved_at } : {}),
     ...(r.rejected_at ? { rejectedAt: r.rejected_at } : {}),
@@ -166,7 +186,7 @@ export function aprgitCorsHeaders() {
   return {
     "Access-Control-Allow-Origin": "*",
     "Access-Control-Allow-Methods": "GET, POST, PATCH, DELETE, OPTIONS",
-    "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Aprgit-Key",
+    "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Aprgit-Key, X-Aprgit-User",
     "Cache-Control": "no-cache, no-store"
   };
 }
@@ -206,6 +226,21 @@ export async function rotateAprgitApiKey(env?: Record<string, any>): Promise<Apr
   const next = { key, createdAt: new Date().toISOString() };
   await setSetting("api-key", JSON.stringify(next), env);
   return next;
+}
+
+export async function resolveAprgitActorEmail(context: any, body?: any): Promise<string | undefined> {
+  const fromBody = String(body?.authorEmail || body?.userEmail || "").trim().toLowerCase();
+  if (fromBody) return fromBody;
+  const fromHeader = String(context.request.headers.get("X-Aprgit-User") || "").trim().toLowerCase();
+  if (fromHeader) return fromHeader;
+  const fromCf = String(context.request.headers.get("Cf-Access-Authenticated-User-Email") || "").trim().toLowerCase();
+  if (fromCf) return fromCf;
+  const bearer = context.request.headers.get("Authorization")?.replace(/^Bearer\s+/i, "").trim() || "";
+  if (bearer && !bearer.startsWith("apr_")) {
+    const payload = await verifySessionTokenPayload(bearer);
+    if (payload.email) return payload.email;
+  }
+  return undefined;
 }
 
 export async function authorizeAprgitSessionOnly(context: any): Promise<boolean> {
@@ -334,8 +369,9 @@ export async function insertAprgitChange(item: AprgitChangeItem, env?: Record<st
     APRGIT_D1_DATABASE_ID,
     `INSERT OR IGNORE INTO aprgit_changes (
       id, project_id, parent_change_id, title, description, branch, commit_sha, status,
-      rejection_comment, created_at, updated_at, reviewed_at, approved_at, rejected_at, uploaded_at, uploaded_commit_sha
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      rejection_comment, created_at, updated_at, author_email, client_timestamp,
+      last_action_by, last_action_client_timestamp, reviewed_at, approved_at, rejected_at, uploaded_at, uploaded_commit_sha
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       item.id,
       item.projectId,
@@ -348,6 +384,10 @@ export async function insertAprgitChange(item: AprgitChangeItem, env?: Record<st
       item.rejectionComment ?? null,
       item.createdAt,
       item.updatedAt,
+      item.authorEmail ?? null,
+      item.clientTimestamp ?? null,
+      item.lastActionBy ?? null,
+      item.lastActionClientTimestamp ?? null,
       item.reviewedAt ?? null,
       item.approvedAt ?? null,
       item.rejectedAt ?? null,
@@ -365,6 +405,8 @@ export async function updateAprgitChangeStatusD1(params: {
   status: AprgitChangeStatus;
   rejectionComment?: string;
   uploadedCommitSha?: string;
+  actorEmail?: string;
+  clientTimestamp?: string;
 }, env?: Record<string, any>): Promise<AprgitChangeItem | null> {
   await ensureSchema(env);
   await migrateProjectChangesIfNeeded(params.projectId, env);
@@ -374,6 +416,8 @@ export async function updateAprgitChangeStatusD1(params: {
     `UPDATE aprgit_changes SET
       status = ?,
       updated_at = ?,
+      last_action_by = COALESCE(?, last_action_by),
+      last_action_client_timestamp = COALESCE(?, last_action_client_timestamp),
       reviewed_at = CASE WHEN ? = 'reviewed' THEN ? ELSE reviewed_at END,
       approved_at = CASE WHEN ? = 'approved' THEN ? ELSE approved_at END,
       rejected_at = CASE WHEN ? = 'rejected' THEN ? ELSE rejected_at END,
@@ -385,6 +429,8 @@ export async function updateAprgitChangeStatusD1(params: {
     [
       params.status,
       now,
+      params.actorEmail ?? null,
+      params.clientTimestamp ?? null,
       params.status, now,
       params.status, now,
       params.status, now,
@@ -400,15 +446,22 @@ export async function updateAprgitChangeStatusD1(params: {
   return res.results?.[0] ? rowToChange(res.results[0]) : null;
 }
 
-export async function approveReviewedChangesD1(projectId: string, env?: Record<string, any>): Promise<number> {
+export async function approveReviewedChangesD1(
+  projectId: string,
+  actorEmail?: string,
+  clientTimestamp?: string,
+  env?: Record<string, any>
+): Promise<number> {
   await ensureSchema(env);
   await migrateProjectChangesIfNeeded(projectId, env);
   const now = new Date().toISOString();
   const res = await runD1Sql(
     APRGIT_D1_DATABASE_ID,
-    `UPDATE aprgit_changes SET status = 'approved', approved_at = ?, updated_at = ?
+    `UPDATE aprgit_changes SET status = 'approved', approved_at = ?, updated_at = ?,
+      last_action_by = COALESCE(?, last_action_by),
+      last_action_client_timestamp = COALESCE(?, last_action_client_timestamp)
      WHERE project_id = ? AND status = 'reviewed'`,
-    [now, now, projectId],
+    [now, now, actorEmail ?? null, clientTimestamp ?? null, projectId],
     env,
     "george"
   );
@@ -419,6 +472,8 @@ export async function markChangesUploadedD1(
   projectId: string,
   targetIds: string[] | null,
   uploadedSha?: string,
+  actorEmail?: string,
+  clientTimestamp?: string,
   env?: Record<string, any>
 ): Promise<number> {
   await ensureSchema(env);
@@ -430,9 +485,11 @@ export async function markChangesUploadedD1(
       APRGIT_D1_DATABASE_ID,
       `UPDATE aprgit_changes
        SET status = 'uploaded', uploaded_at = ?, updated_at = ?,
-           uploaded_commit_sha = COALESCE(?, uploaded_commit_sha)
+           uploaded_commit_sha = COALESCE(?, uploaded_commit_sha),
+           last_action_by = COALESCE(?, last_action_by),
+           last_action_client_timestamp = COALESCE(?, last_action_client_timestamp)
        WHERE project_id = ? AND id IN (${placeholders})`,
-      [now, now, uploadedSha || null, projectId, ...targetIds],
+      [now, now, uploadedSha || null, actorEmail ?? null, clientTimestamp ?? null, projectId, ...targetIds],
       env,
       "george"
     );
@@ -442,9 +499,11 @@ export async function markChangesUploadedD1(
     APRGIT_D1_DATABASE_ID,
     `UPDATE aprgit_changes
      SET status = 'uploaded', uploaded_at = ?, updated_at = ?,
-         uploaded_commit_sha = COALESCE(?, uploaded_commit_sha)
+         uploaded_commit_sha = COALESCE(?, uploaded_commit_sha),
+         last_action_by = COALESCE(?, last_action_by),
+         last_action_client_timestamp = COALESCE(?, last_action_client_timestamp)
      WHERE project_id = ? AND status = 'approved'`,
-    [now, now, uploadedSha || null, projectId],
+    [now, now, uploadedSha || null, actorEmail ?? null, clientTimestamp ?? null, projectId],
     env,
     "george"
   );

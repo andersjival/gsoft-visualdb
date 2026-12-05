@@ -2,6 +2,7 @@ import React, { useState, useMemo } from "react";
 import { ArrowLeft, ExternalLink, Plus, Settings, CheckCheck, UploadCloud, KeyRound, RefreshCw, Rocket } from "lucide-react";
 import { AprgitChangeItem, AprgitChangeStatus, AprgitProjectSummary } from "../../types/aprgit";
 import { AprgitChangeRow } from "./AprgitChangeRow";
+import { AprgitFilterBar } from "./AprgitFilterBar";
 
 interface AprgitProjectViewProps {
   project: AprgitProjectSummary;
@@ -26,17 +27,32 @@ export const AprgitProjectView: React.FC<AprgitProjectViewProps> = ({
   onOpenApiModal, onOpenBatchApprove, onTriggerDeploy, onMarkAllUploaded, onSetStatus, onRequestReject, onDeleteChange
 }) => {
   const [filter, setFilter] = useState<"all" | AprgitChangeStatus>("all");
+  const [userFilter, setUserFilter] = useState<string>("all");
 
   const reviewedCount = useMemo(() => changes.filter((c) => c.status === "reviewed").length, [changes]);
   const approvedCount = useMemo(() => changes.filter((c) => c.status === "approved").length, [changes]);
 
+  const userCounts = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const c of changes) {
+      const key = c.authorEmail || "Sin correo";
+      map.set(key, (map.get(key) || 0) + 1);
+    }
+    return Array.from(map.entries()).map(([email, count]) => ({ email, count }));
+  }, [changes]);
+
   const { roots, childrenByParent } = useMemo(() => {
-    const visible = filter === "all" ? changes : changes.filter((c) => c.status === filter);
-    const idSet = new Set(changes.map((c) => c.id));
+    const visible = changes.filter((c) => {
+      const matchStatus = filter === "all" || c.status === filter;
+      const authorKey = c.authorEmail || "Sin correo";
+      const matchUser = userFilter === "all" || authorKey === userFilter;
+      return matchStatus && matchUser;
+    });
+    const visibleIds = new Set(visible.map((c) => c.id));
     const childMap = new Map<string, AprgitChangeItem[]>();
     const rootList: AprgitChangeItem[] = [];
     for (const item of visible) {
-      if (item.parentChangeId && idSet.has(item.parentChangeId) && filter === "all") {
+      if (item.parentChangeId && visibleIds.has(item.parentChangeId) && filter === "all") {
         const arr = childMap.get(item.parentChangeId) || [];
         arr.push(item);
         childMap.set(item.parentChangeId, arr);
@@ -45,10 +61,9 @@ export const AprgitProjectView: React.FC<AprgitProjectViewProps> = ({
       }
     }
     return { roots: rootList, childrenByParent: childMap };
-  }, [changes, filter]);
+  }, [changes, filter, userFilter]);
 
   const cleanHost = (url: string) => url.replace(/^https?:\/\//, "");
-  const prodSummary = project.config.prodTargets.map((t) => `${t.label}: ${cleanHost(t.url)}`).join(" y ");
 
   return (
     <div className="max-w-5xl mx-auto px-4 sm:px-6 py-6 space-y-4">
@@ -89,7 +104,6 @@ export const AprgitProjectView: React.FC<AprgitProjectViewProps> = ({
               <ExternalLink className="w-3 h-3" />
             </a>
           ))}
-          {prodSummary && <span className="text-[11px] text-neutral-500 hidden md:inline">· ({project.config.prodTargets.map((t) => t.label).join(", ")})</span>}
         </div>
       </div>
 
@@ -125,25 +139,14 @@ export const AprgitProjectView: React.FC<AprgitProjectViewProps> = ({
         </div>
       )}
 
-      <div className="flex items-center gap-1.5 flex-wrap">
-        {([
-          { id: "all", label: `Todos (${changes.length})` },
-          { id: "pending", label: "Pendientes" },
-          { id: "reviewed", label: "Revisados" },
-          { id: "approved", label: "Aprobados" },
-          { id: "rejected", label: "Rechazados" },
-          { id: "uploaded", label: "Subidos" }
-        ] as const).map((tab) => (
-          <button
-            key={tab.id}
-            type="button"
-            onClick={() => setFilter(tab.id)}
-            className={`px-3 py-1 rounded-lg text-xs font-medium border transition cursor-pointer ${filter === tab.id ? "bg-sky-400/20 text-sky-300 border-sky-400/60" : "bg-[#171717] text-neutral-400 border-[#282828] hover:text-white"}`}
-          >
-            {tab.label}
-          </button>
-        ))}
-      </div>
+      <AprgitFilterBar
+        totalCount={changes.length}
+        statusFilter={filter}
+        onStatusChange={setFilter}
+        userCounts={userCounts}
+        userFilter={userFilter}
+        onUserChange={setUserFilter}
+      />
 
       {roots.length === 0 ? (
         <div className="p-8 rounded-2xl bg-[#171717] border border-dashed border-[#2b2b2b] text-center text-xs text-neutral-400">
@@ -155,23 +158,9 @@ export const AprgitProjectView: React.FC<AprgitProjectViewProps> = ({
             const children = childrenByParent.get(item.id) || [];
             return (
               <div key={item.id} className="space-y-1.5">
-                <AprgitChangeRow
-                  item={item}
-                  busy={busyId === item.id}
-                  onSetStatus={(s) => onSetStatus(item.id, s)}
-                  onRequestReject={() => onRequestReject(item)}
-                  onDelete={() => onDeleteChange(item.id)}
-                />
+                <AprgitChangeRow item={item} busy={busyId === item.id} onSetStatus={(s) => onSetStatus(item.id, s)} onRequestReject={() => onRequestReject(item)} onDelete={() => onDeleteChange(item.id)} />
                 {children.map((child) => (
-                  <AprgitChangeRow
-                    key={child.id}
-                    item={child}
-                    isChild
-                    busy={busyId === child.id}
-                    onSetStatus={(s) => onSetStatus(child.id, s)}
-                    onRequestReject={() => onRequestReject(child)}
-                    onDelete={() => onDeleteChange(child.id)}
-                  />
+                  <AprgitChangeRow key={child.id} item={child} isChild busy={busyId === child.id} onSetStatus={(s) => onSetStatus(child.id, s)} onRequestReject={() => onRequestReject(child)} onDelete={() => onDeleteChange(child.id)} />
                 ))}
               </div>
             );

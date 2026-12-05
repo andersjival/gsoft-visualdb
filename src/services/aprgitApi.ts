@@ -1,4 +1,5 @@
 import { getHeaders } from "./api";
+import { getStoredUserEmail } from "./auth";
 import {
   AprgitChangeItem,
   AprgitChangeStatus,
@@ -7,8 +8,36 @@ import {
   AprgitProjectSummary
 } from "../types/aprgit";
 
+export interface AprgitDeployInfo {
+  triggered: boolean;
+  repo?: string;
+  actionsUrl?: string;
+  reason?: string;
+}
+
+export function getLocalClientTimestamp(): string {
+  const now = new Date();
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const date = `${pad(now.getDate())}/${pad(now.getMonth() + 1)}/${now.getFullYear()}`;
+  const time = `${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
+  const offsetMin = -now.getTimezoneOffset();
+  const sign = offsetMin >= 0 ? "+" : "-";
+  const absH = Math.floor(Math.abs(offsetMin) / 60);
+  const absM = Math.abs(offsetMin) % 60;
+  const tz = absM ? `UTC${sign}${absH}:${pad(absM)}` : `UTC${sign}${absH}`;
+  return `${date} ${time} (${tz})`;
+}
+
+function getAprgitHeaders(): HeadersInit {
+  const email = getStoredUserEmail();
+  return {
+    ...getHeaders(),
+    ...(email ? { "X-Aprgit-User": email } : {})
+  };
+}
+
 export async function fetchAprgitProjects(): Promise<AprgitProjectSummary[]> {
-  const res = await fetch("/api/aprgit/projects", { cache: "no-store", headers: getHeaders() });
+  const res = await fetch("/api/aprgit/projects", { cache: "no-store", headers: getAprgitHeaders() });
   const data = await res.json();
   if (!res.ok || !data.success) throw new Error(data.error || "Error al cargar proyectos en Aprgit");
   return data.projects || [];
@@ -26,7 +55,7 @@ export async function saveAprgitProject(payload: {
 }): Promise<void> {
   const res = await fetch("/api/aprgit/projects", {
     method: "POST",
-    headers: getHeaders(),
+    headers: getAprgitHeaders(),
     body: JSON.stringify(payload)
   });
   const data = await res.json();
@@ -39,7 +68,7 @@ export async function fetchAprgitChanges(projectId: string): Promise<{
 }> {
   const res = await fetch(`/api/aprgit/changes?projectId=${encodeURIComponent(projectId)}`, {
     cache: "no-store",
-    headers: getHeaders()
+    headers: getAprgitHeaders()
   });
   const data = await res.json();
   if (!res.ok || !data.success) throw new Error(data.error || "Error al cargar cambios");
@@ -56,19 +85,16 @@ export async function createAprgitChange(payload: {
 }): Promise<AprgitChangeItem[]> {
   const res = await fetch("/api/aprgit/changes", {
     method: "POST",
-    headers: getHeaders(),
-    body: JSON.stringify(payload)
+    headers: getAprgitHeaders(),
+    body: JSON.stringify({
+      ...payload,
+      authorEmail: getStoredUserEmail() || undefined,
+      clientTimestamp: getLocalClientTimestamp()
+    })
   });
   const data = await res.json();
   if (!res.ok || !data.success) throw new Error(data.error || "Error al registrar cambio");
   return data.changes || [];
-}
-
-export interface AprgitDeployInfo {
-  triggered: boolean;
-  repo?: string;
-  actionsUrl?: string;
-  reason?: string;
 }
 
 export async function updateAprgitChangeStatus(payload: {
@@ -79,8 +105,12 @@ export async function updateAprgitChangeStatus(payload: {
 }): Promise<{ changes: AprgitChangeItem[]; deploy?: AprgitDeployInfo }> {
   const res = await fetch("/api/aprgit/changes", {
     method: "PATCH",
-    headers: getHeaders(),
-    body: JSON.stringify(payload)
+    headers: getAprgitHeaders(),
+    body: JSON.stringify({
+      ...payload,
+      authorEmail: getStoredUserEmail() || undefined,
+      clientTimestamp: getLocalClientTimestamp()
+    })
   });
   const data = await res.json();
   if (!res.ok || !data.success) throw new Error(data.error || "Error al actualizar estado");
@@ -90,8 +120,13 @@ export async function updateAprgitChangeStatus(payload: {
 export async function approveAllReviewedChanges(projectId: string): Promise<{ changes: AprgitChangeItem[]; deploy?: AprgitDeployInfo }> {
   const res = await fetch("/api/aprgit/changes", {
     method: "POST",
-    headers: getHeaders(),
-    body: JSON.stringify({ projectId, action: "approve-reviewed" })
+    headers: getAprgitHeaders(),
+    body: JSON.stringify({
+      projectId,
+      action: "approve-reviewed",
+      authorEmail: getStoredUserEmail() || undefined,
+      clientTimestamp: getLocalClientTimestamp()
+    })
   });
   const data = await res.json();
   if (!res.ok || !data.success) throw new Error(data.error || "Error al aprobar revisados");
@@ -101,7 +136,7 @@ export async function approveAllReviewedChanges(projectId: string): Promise<{ ch
 export async function triggerAprgitDeploy(projectId: string): Promise<AprgitDeployInfo> {
   const res = await fetch("/api/aprgit/deploy", {
     method: "POST",
-    headers: getHeaders(),
+    headers: getAprgitHeaders(),
     body: JSON.stringify({ projectId })
   });
   const data = await res.json();
@@ -112,8 +147,13 @@ export async function triggerAprgitDeploy(projectId: string): Promise<AprgitDepl
 export async function markApprovedChangesUploaded(projectId: string): Promise<AprgitChangeItem[]> {
   const res = await fetch("/api/aprgit/changes", {
     method: "POST",
-    headers: getHeaders(),
-    body: JSON.stringify({ projectId, action: "mark-uploaded" })
+    headers: getAprgitHeaders(),
+    body: JSON.stringify({
+      projectId,
+      action: "mark-uploaded",
+      authorEmail: getStoredUserEmail() || undefined,
+      clientTimestamp: getLocalClientTimestamp()
+    })
   });
   const data = await res.json();
   if (!res.ok || !data.success) throw new Error(data.error || "Error al marcar como subidos");
@@ -123,7 +163,7 @@ export async function markApprovedChangesUploaded(projectId: string): Promise<Ap
 export async function deleteAprgitChange(projectId: string, id: string): Promise<AprgitChangeItem[]> {
   const res = await fetch(
     `/api/aprgit/changes?projectId=${encodeURIComponent(projectId)}&id=${encodeURIComponent(id)}`,
-    { method: "DELETE", headers: getHeaders() }
+    { method: "DELETE", headers: getAprgitHeaders() }
   );
   const data = await res.json();
   if (!res.ok || !data.success) throw new Error(data.error || "Error al eliminar cambio");
@@ -133,7 +173,7 @@ export async function deleteAprgitChange(projectId: string, id: string): Promise
 export async function fetchAprgitApiKey(rotate = false): Promise<{ key: string; createdAt: string }> {
   const res = await fetch("/api/aprgit/key", {
     method: rotate ? "POST" : "GET",
-    headers: getHeaders()
+    headers: getAprgitHeaders()
   });
   const data = await res.json();
   if (!res.ok || !data.success) throw new Error(data.error || "Error al obtener API Key");

@@ -1,12 +1,13 @@
 import React, { useState } from "react";
-import { KeyRound, ShieldCheck, Eye, EyeOff, Lock, AlertCircle, Sparkles } from "lucide-react";
-import { loginWithAccessCode } from "../services/auth";
+import { KeyRound, ShieldCheck, Eye, EyeOff, Lock, AlertCircle, Mail } from "lucide-react";
+import { getStoredUserEmail, loginWithAccessCode } from "../services/auth";
 
 interface LoginModalProps {
   onSuccess: (token: string, user: string) => void;
 }
 
 export const LoginModal: React.FC<LoginModalProps> = ({ onSuccess }) => {
+  const [email, setEmail] = useState(() => getStoredUserEmail());
   const [code, setCode] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -14,6 +15,10 @@ export const LoginModal: React.FC<LoginModalProps> = ({ onSuccess }) => {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!email.trim() || !email.includes("@")) {
+      setError("Ingresa tu correo electrónico para identificar tus cambios");
+      return;
+    }
     if (!code.trim()) {
       setError("Por favor ingresa el código de acceso");
       return;
@@ -22,9 +27,9 @@ export const LoginModal: React.FC<LoginModalProps> = ({ onSuccess }) => {
     setLoading(true);
     setError(null);
 
-    const result = await loginWithAccessCode(code.trim());
+    const result = await loginWithAccessCode(code.trim(), email.trim());
     if (result.success && result.token) {
-      onSuccess(result.token, result.user || "Anders Jival");
+      onSuccess(result.token, result.email || result.user || email.trim());
     } else {
       setError(result.error || "Código incorrecto");
     }
@@ -42,11 +47,31 @@ export const LoginModal: React.FC<LoginModalProps> = ({ onSuccess }) => {
             GeoSoft <span className="text-[#3ecf8e] font-mono text-lg bg-[#222] px-2 py-0.5 rounded border border-[#333]">VisualDB</span>
           </h1>
           <p className="text-sm text-neutral-400 mt-1">
-            Gestión y visualización segura de bases de datos D1
+            Panel colaborativo D1 &amp; Aprgit
           </p>
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4">
+          <div>
+            <label className="block text-xs font-semibold text-neutral-300 uppercase tracking-wider mb-2">
+              Tu Correo de Usuario
+            </label>
+            <div className="relative">
+              <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-neutral-500">
+                <Mail className="w-4 h-4" />
+              </div>
+              <input
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="tucorreo@ejemplo.com"
+                disabled={loading}
+                className="w-full pl-9 pr-3 py-3 bg-[#1f1f1f] border border-[#333] rounded-xl text-neutral-100 placeholder-neutral-500 focus:outline-none focus:border-[#3ecf8e] text-sm transition"
+                autoFocus={!email}
+              />
+            </div>
+          </div>
+
           <div>
             <label className="block text-xs font-semibold text-neutral-300 uppercase tracking-wider mb-2">
               Código de Acceso Tokenizado
@@ -62,7 +87,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({ onSuccess }) => {
                 placeholder="Ingresa tu código..."
                 disabled={loading}
                 className="w-full pl-9 pr-10 py-3 bg-[#1f1f1f] border border-[#333] rounded-xl text-neutral-100 placeholder-neutral-500 focus:outline-none focus:border-[#3ecf8e] font-mono text-sm transition"
-                autoFocus
+                autoFocus={Boolean(email)}
               />
               <button
                 type="button"
@@ -99,7 +124,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({ onSuccess }) => {
 
         <div className="mt-6 pt-4 border-t border-[#262626] text-center">
           <p className="text-[11px] text-neutral-500 flex items-center justify-center gap-1">
-            <Sparkles className="w-3 h-3 text-[#3ecf8e]" />
+            <ShieldCheck className="w-3 h-3 text-[#3ecf8e]" />
             Sesión criptográfica protegida por HMAC-SHA256
           </p>
         </div>

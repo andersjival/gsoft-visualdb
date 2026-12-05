@@ -22,13 +22,15 @@ function base64UrlDecode(str: string): string {
   return atob(s);
 }
 
-export async function createSessionToken(accessCode: string): Promise<string | null> {
+export async function createSessionToken(accessCode: string, email?: string): Promise<string | null> {
   if (accessCode !== ACCESS_CODE) {
     return null;
   }
+  const cleanEmail = (email || "").trim().toLowerCase();
   const payload = {
     role: "admin",
-    user: "Anders Jival - GeoSoft",
+    user: cleanEmail || "Anders Jival - GeoSoft",
+    email: cleanEmail || undefined,
     iat: Date.now(),
     exp: Date.now() + 1000 * 60 * 60 * 24 * 7 // 7 días
   };
@@ -44,25 +46,30 @@ export async function createSessionToken(accessCode: string): Promise<string | n
   return `${payloadB64}.${signatureB64}`;
 }
 
-export async function verifySessionToken(token: string | null): Promise<boolean> {
-  if (!token) return false;
+export async function verifySessionTokenPayload(token: string | null): Promise<{ valid: boolean; user?: string; email?: string }> {
+  if (!token) return { valid: false };
   const parts = token.split(".");
-  if (parts.length !== 2) return false;
+  if (parts.length !== 2) return { valid: false };
   const [payloadB64, signatureB64] = parts;
 
   try {
     const payloadStr = base64UrlDecode(payloadB64);
     const payload = JSON.parse(payloadStr);
     if (!payload.exp || Date.now() > payload.exp) {
-      return false;
+      return { valid: false };
     }
 
     const key = await getCryptoKey();
     const enc = new TextEncoder();
     const sigBytes = Uint8Array.from(base64UrlDecode(signatureB64), c => c.charCodeAt(0));
     const valid = await crypto.subtle.verify("HMAC", key, sigBytes, enc.encode(payloadB64));
-    return valid;
+    return valid ? { valid: true, user: payload.user, email: payload.email } : { valid: false };
   } catch {
-    return false;
+    return { valid: false };
   }
+}
+
+export async function verifySessionToken(token: string | null): Promise<boolean> {
+  const res = await verifySessionTokenPayload(token);
+  return res.valid;
 }

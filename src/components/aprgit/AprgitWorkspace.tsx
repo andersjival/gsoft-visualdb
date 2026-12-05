@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from "react";
-import { GitBranch, Database, LogOut, AlertCircle, CheckCircle2, Mail } from "lucide-react";
+import { GitBranch, Database, LogOut, AlertCircle, CheckCircle2, Mail, Settings } from "lucide-react";
 import { useAprgit } from "../../hooks/useAprgit";
 import { getDefaultVisualAccountEmail, getStoredUserEmail, resolveConnectedUserEmail, setStoredUserEmail } from "../../services/auth";
 import { AprgitChangeItem, AprgitProjectSummary } from "../../types/aprgit";
@@ -10,6 +10,7 @@ import { AprgitBatchConfirmModal } from "./modals/AprgitBatchConfirmModal";
 import { AprgitProjectConfigModal } from "./modals/AprgitProjectConfigModal";
 import { AprgitChangeModal } from "./modals/AprgitChangeModal";
 import { AprgitApiModal } from "./modals/AprgitApiModal";
+import { AprgitGeminiRulesModal } from "./modals/AprgitGeminiRulesModal";
 
 interface AprgitWorkspaceProps {
   userName: string | null;
@@ -31,6 +32,7 @@ export const AprgitWorkspace: React.FC<AprgitWorkspaceProps> = ({
   const [projectModal, setProjectModal] = useState<{ open: boolean; editing: AprgitProjectSummary | null }>({ open: false, editing: null });
   const [isChangeModalOpen, setIsChangeModalOpen] = useState(false);
   const [isApiModalOpen, setIsApiModalOpen] = useState(false);
+  const [isRulesModalOpen, setIsRulesModalOpen] = useState(false);
 
   useEffect(() => {
     resolveConnectedUserEmail(userName && userName.includes("@") ? userName : undefined).then((email) => {
@@ -89,6 +91,15 @@ export const AprgitWorkspace: React.FC<AprgitWorkspaceProps> = ({
             )}
             <button type="button" onClick={onSwitchToVisualDb} className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#202020] hover:bg-[#282828] text-[#3ecf8e] border border-[#2f2f2f] cursor-pointer">
               <Database className="w-3.5 h-3.5" /><span>BD-Visual</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setIsRulesModalOpen(true)}
+              title="Configuración: copiar o descargar GEMINI.md para colaboradores"
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-[#202020] hover:bg-[#282828] text-sky-300 border border-[#2f2f2f] cursor-pointer"
+            >
+              <Settings className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">GEMINI.md</span>
             </button>
             <button type="button" onClick={onLogout} title={`Salir (${activeEmail || userName || "Admin"})`} className="p-2 rounded-lg text-neutral-400 hover:text-rose-400 hover:bg-rose-950/20 cursor-pointer">
               <LogOut className="w-4 h-4" />
@@ -152,6 +163,12 @@ export const AprgitWorkspace: React.FC<AprgitWorkspaceProps> = ({
       <AprgitProjectConfigModal isOpen={projectModal.open} editing={projectModal.editing} onClose={() => setProjectModal({ open: false, editing: null })} onSave={a.handleSaveProject} />
       <AprgitChangeModal isOpen={isChangeModalOpen} defaultBranch={a.selectedProject?.config.previewBranch} onClose={() => setIsChangeModalOpen(false)} onCreate={a.handleAddChange} />
       <AprgitApiModal isOpen={isApiModalOpen} onClose={() => setIsApiModalOpen(false)} />
+      <AprgitGeminiRulesModal
+        isOpen={isRulesModalOpen}
+        onClose={() => setIsRulesModalOpen(false)}
+        projects={a.projects}
+        selectedProject={a.selectedProject}
+      />
     </div>
   );
 };

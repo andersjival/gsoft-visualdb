@@ -113,6 +113,7 @@ export const AprgitProjectSelector: React.FC<AprgitProjectSelectorProps> = ({
             </div>
 
             <div className="flex items-center gap-1.5 flex-wrap text-[10px] font-mono pt-2 border-t border-[#242424]">
+              <span className="px-2 py-0.5 rounded bg-sky-500/15 text-sky-300 border border-sky-500/30 font-bold">{p.counts.total} sol.</span>
               <span className="px-2 py-0.5 rounded bg-[#232323] text-neutral-300">{p.counts.pending} pend.</span>
               <span className="px-2 py-0.5 rounded bg-sky-950/60 text-sky-300">{p.counts.reviewed} rev.</span>
               <span className="px-2 py-0.5 rounded bg-emerald-950/60 text-emerald-300">{p.counts.approved} aprob.</span>

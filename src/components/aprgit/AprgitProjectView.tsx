@@ -41,6 +41,12 @@ export const AprgitProjectView: React.FC<AprgitProjectViewProps> = ({
     return Array.from(map.entries()).map(([email, count]) => ({ email, count }));
   }, [changes]);
 
+  const numberById = useMemo(() => {
+    const map = new Map<string, number>();
+    changes.forEach((c, idx) => map.set(c.id, idx + 1));
+    return map;
+  }, [changes]);
+
   const { roots, childrenByParent } = useMemo(() => {
     const visible = changes.filter((c) => {
       const matchStatus = filter === "all" || c.status === filter;
@@ -74,6 +80,9 @@ export const AprgitProjectView: React.FC<AprgitProjectViewProps> = ({
               <ArrowLeft className="w-3.5 h-3.5" /><span>Proyectos</span>
             </button>
             <h1 className="text-base sm:text-lg font-bold text-white">{project.name}</h1>
+            <span className="px-2 py-0.5 rounded-md text-[11px] font-mono font-semibold bg-[#222] text-sky-300 border border-[#303030]">
+              {changes.length} {changes.length === 1 ? "solicitud" : "solicitudes"}
+            </span>
           </div>
           <div className="flex items-center gap-1.5 flex-wrap">
             <button type="button" onClick={onOpenApiModal} className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs bg-[#202020] hover:bg-[#282828] text-neutral-300 border border-[#2f2f2f] cursor-pointer">
@@ -158,9 +167,9 @@ export const AprgitProjectView: React.FC<AprgitProjectViewProps> = ({
             const children = childrenByParent.get(item.id) || [];
             return (
               <div key={item.id} className="space-y-1.5">
-                <AprgitChangeRow item={item} busy={busyId === item.id} onSetStatus={(s) => onSetStatus(item.id, s)} onRequestReject={() => onRequestReject(item)} onDelete={() => onDeleteChange(item.id)} />
+                <AprgitChangeRow item={item} requestNumber={numberById.get(item.id) || 1} busy={busyId === item.id} onSetStatus={(s) => onSetStatus(item.id, s)} onRequestReject={() => onRequestReject(item)} onDelete={() => onDeleteChange(item.id)} />
                 {children.map((child) => (
-                  <AprgitChangeRow key={child.id} item={child} isChild busy={busyId === child.id} onSetStatus={(s) => onSetStatus(child.id, s)} onRequestReject={() => onRequestReject(child)} onDelete={() => onDeleteChange(child.id)} />
+                  <AprgitChangeRow key={child.id} item={child} requestNumber={numberById.get(child.id) || 1} isChild busy={busyId === child.id} onSetStatus={(s) => onSetStatus(child.id, s)} onRequestReject={() => onRequestReject(child)} onDelete={() => onDeleteChange(child.id)} />
                 ))}
               </div>
             );

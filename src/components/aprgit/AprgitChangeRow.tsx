@@ -4,6 +4,7 @@ import { AprgitChangeItem, AprgitChangeStatus } from "../../types/aprgit";
 
 interface AprgitChangeRowProps {
   item: AprgitChangeItem;
+  requestNumber: number;
   isChild?: boolean;
   busy: boolean;
   onSetStatus: (status: AprgitChangeStatus) => void;
@@ -43,7 +44,7 @@ function formatFallbackTime(iso?: string) {
 }
 
 export const AprgitChangeRow: React.FC<AprgitChangeRowProps> = ({
-  item, isChild = false, busy, onSetStatus, onRequestReject, onDelete
+  item, requestNumber, isChild = false, busy, onSetStatus, onRequestReject, onDelete
 }) => {
   const badge = STATUS_BADGE[item.status] || STATUS_BADGE.pending;
   const authorLabel = item.authorEmail || "Sin correo";
@@ -64,6 +65,9 @@ export const AprgitChangeRow: React.FC<AprgitChangeRowProps> = ({
     <div className={`p-3.5 rounded-xl border transition space-y-2 ${rowBg}`}>
       <div className="flex items-center justify-between gap-2 flex-wrap pb-1.5 border-b border-[#242424]">
         <div className="flex items-center gap-2 flex-wrap">
+          <span className="inline-flex items-center justify-center min-w-[26px] px-1.5 py-0.5 rounded-md text-[11px] font-mono font-bold bg-sky-500/20 text-sky-300 border border-sky-400/40" title={`Solicitud #${requestNumber}`}>
+            #{requestNumber}
+          </span>
           <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold border ${item.authorEmail ? userColorCls(item.authorEmail) : "bg-[#222] text-neutral-400 border-[#333]"}`}>
             <Mail className="w-3 h-3 shrink-0" />
             <span>{authorLabel}</span>

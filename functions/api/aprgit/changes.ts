@@ -14,6 +14,7 @@ import {
   AprgitChangeItem,
   AprgitChangeStatus
 } from "../_aprgitStore";
+import { triggerGithubDeployForProject } from "../_aprgitDeploy";
 
 export const onRequestOptions = async () => new Response(null, { status: 204, headers: aprgitCorsHeaders() });
 
@@ -56,7 +57,10 @@ export const onRequestPost = async (context: any) => {
     if (body.action === "approve-reviewed") {
       const updatedCount = await approveReviewedChangesD1(projectId, context.env);
       const next = await getAprgitChanges(projectId, context.env);
-      return aprgitJson({ success: true, updatedCount, changes: next });
+      const deploy = updatedCount > 0
+        ? await triggerGithubDeployForProject(projectId, context.env).catch((e: any) => ({ triggered: false, reason: e.message }))
+        : { triggered: false, reason: "Sin cambios revisados" };
+      return aprgitJson({ success: true, updatedCount, changes: next, deploy });
     }
 
     if (body.action === "mark-uploaded") {
@@ -120,7 +124,10 @@ export const onRequestPatch = async (context: any) => {
 
     if (!updatedItem) return aprgitJson({ success: false, error: "Cambio no encontrado" }, 404);
     const next = await getAprgitChanges(projectId, context.env);
-    return aprgitJson({ success: true, change: updatedItem, changes: next });
+    const deploy = status === "approved"
+      ? await triggerGithubDeployForProject(projectId, context.env).catch((e: any) => ({ triggered: false, reason: e.message }))
+      : undefined;
+    return aprgitJson({ success: true, change: updatedItem, changes: next, ...(deploy ? { deploy } : {}) });
   } catch (err: any) {
     return aprgitJson({ success: false, error: err.message }, 500);
   }

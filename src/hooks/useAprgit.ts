@@ -8,7 +8,8 @@ import {
   updateAprgitChangeStatus,
   approveAllReviewedChanges,
   markApprovedChangesUploaded,
-  deleteAprgitChange
+  deleteAprgitChange,
+  triggerAprgitDeploy
 } from "../services/aprgitApi";
 
 const STATUS_NOTICE: Record<AprgitChangeStatus, string> = {
@@ -93,9 +94,13 @@ export function useAprgit() {
     setBusyId(id);
     setError(null);
     try {
-      const next = await updateAprgitChangeStatus({ projectId: selectedProjectId, id, status, rejectionComment });
-      setChanges(next);
-      setNotice(STATUS_NOTICE[status]);
+      const res = await updateAprgitChangeStatus({ projectId: selectedProjectId, id, status, rejectionComment });
+      setChanges(res.changes);
+      if (status === "approved" && res.deploy?.triggered) {
+        setNotice(`Aprobado y guardado. Deploy automático iniciado en GitHub (${res.deploy.repo}) sin gasto de IA.`);
+      } else {
+        setNotice(STATUS_NOTICE[status]);
+      }
     } catch (err: any) {
       setError(err.message || "No se pudo actualizar el cambio");
       throw err;
@@ -144,11 +149,29 @@ export function useAprgit() {
     setLoading(true);
     setError(null);
     try {
-      const next = await approveAllReviewedChanges(selectedProjectId);
-      setChanges(next);
-      setNotice("Cambios revisados aprobados. En tu chat di «sube los aprobados de aprgit» para desplegar a producción.");
+      const res = await approveAllReviewedChanges(selectedProjectId);
+      setChanges(res.changes);
+      if (res.deploy?.triggered) {
+        setNotice(`Cambios aprobados y deploy automático iniciado en GitHub (${res.deploy.repo}) sin gasto de IA.`);
+      } else {
+        setNotice("Cambios revisados aprobados. En tu chat di «sube los aprobados de aprgit» para desplegar a producción.");
+      }
     } catch (err: any) {
       setError(err.message || "Error aprobando revisados");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleTriggerDeploy = async () => {
+    if (!selectedProjectId) return;
+    setLoading(true);
+    setError(null);
+    try {
+      const deploy = await triggerAprgitDeploy(selectedProjectId);
+      setNotice(`Deploy automático iniciado en GitHub Actions (${deploy.repo}) sin gasto de IA.`);
+    } catch (err: any) {
+      setError(err.message || "Error iniciando deploy en GitHub");
     } finally {
       setLoading(false);
     }
@@ -187,6 +210,6 @@ export function useAprgit() {
     changes, loading, busyId, error, setError, notice, setNotice,
     loadProjects, openProject, closeProject, refreshActiveProject,
     handleSetStatus, handleAddChange, handleSaveProject,
-    handleApproveAllReviewed, handleMarkAllUploaded, handleDeleteChange
+    handleApproveAllReviewed, handleMarkAllUploaded, handleTriggerDeploy, handleDeleteChange
   };
 }

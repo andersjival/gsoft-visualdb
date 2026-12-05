@@ -95,6 +95,7 @@ export const AprgitWorkspace: React.FC<AprgitWorkspaceProps> = ({
             onOpenNewChange={() => setIsChangeModalOpen(true)}
             onOpenApiModal={() => setIsApiModalOpen(true)}
             onOpenBatchApprove={(count) => setBatchCount(count)}
+            onTriggerDeploy={a.handleTriggerDeploy}
             onMarkAllUploaded={a.handleMarkAllUploaded}
             onSetStatus={(id, s) => a.handleSetStatus(id, s)}
             onRequestReject={(item) => setRejectItem(item)}

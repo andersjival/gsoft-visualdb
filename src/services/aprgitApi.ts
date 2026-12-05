@@ -64,12 +64,18 @@ export async function createAprgitChange(payload: {
   return data.changes || [];
 }
 
+export interface AprgitDeployInfo {
+  triggered: boolean;
+  repo?: string;
+  reason?: string;
+}
+
 export async function updateAprgitChangeStatus(payload: {
   projectId: string;
   id: string;
   status: AprgitChangeStatus;
   rejectionComment?: string;
-}): Promise<AprgitChangeItem[]> {
+}): Promise<{ changes: AprgitChangeItem[]; deploy?: AprgitDeployInfo }> {
   const res = await fetch("/api/aprgit/changes", {
     method: "PATCH",
     headers: getHeaders(),
@@ -77,10 +83,10 @@ export async function updateAprgitChangeStatus(payload: {
   });
   const data = await res.json();
   if (!res.ok || !data.success) throw new Error(data.error || "Error al actualizar estado");
-  return data.changes || [];
+  return { changes: data.changes || [], deploy: data.deploy };
 }
 
-export async function approveAllReviewedChanges(projectId: string): Promise<AprgitChangeItem[]> {
+export async function approveAllReviewedChanges(projectId: string): Promise<{ changes: AprgitChangeItem[]; deploy?: AprgitDeployInfo }> {
   const res = await fetch("/api/aprgit/changes", {
     method: "POST",
     headers: getHeaders(),
@@ -88,7 +94,18 @@ export async function approveAllReviewedChanges(projectId: string): Promise<Aprg
   });
   const data = await res.json();
   if (!res.ok || !data.success) throw new Error(data.error || "Error al aprobar revisados");
-  return data.changes || [];
+  return { changes: data.changes || [], deploy: data.deploy };
+}
+
+export async function triggerAprgitDeploy(projectId: string): Promise<AprgitDeployInfo> {
+  const res = await fetch("/api/aprgit/deploy", {
+    method: "POST",
+    headers: getHeaders(),
+    body: JSON.stringify({ projectId })
+  });
+  const data = await res.json();
+  if (!res.ok || !data.success) throw new Error(data.error || "No se pudo disparar el deploy");
+  return data.deploy;
 }
 
 export async function markApprovedChangesUploaded(projectId: string): Promise<AprgitChangeItem[]> {

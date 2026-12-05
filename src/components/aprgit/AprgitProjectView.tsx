@@ -1,5 +1,5 @@
 import React, { useState, useMemo } from "react";
-import { ArrowLeft, ExternalLink, Plus, Settings, CheckCheck, UploadCloud, KeyRound, RefreshCw } from "lucide-react";
+import { ArrowLeft, ExternalLink, Plus, Settings, CheckCheck, UploadCloud, KeyRound, RefreshCw, Rocket } from "lucide-react";
 import { AprgitChangeItem, AprgitChangeStatus, AprgitProjectSummary } from "../../types/aprgit";
 import { AprgitChangeRow } from "./AprgitChangeRow";
 
@@ -14,6 +14,7 @@ interface AprgitProjectViewProps {
   onOpenNewChange: () => void;
   onOpenApiModal: () => void;
   onOpenBatchApprove: (count: number) => void;
+  onTriggerDeploy: () => void;
   onMarkAllUploaded: () => void;
   onSetStatus: (id: string, status: AprgitChangeStatus) => void;
   onRequestReject: (item: AprgitChangeItem) => void;
@@ -22,7 +23,7 @@ interface AprgitProjectViewProps {
 
 export const AprgitProjectView: React.FC<AprgitProjectViewProps> = ({
   project, changes, loading, busyId, onBack, onRefresh, onOpenConfig, onOpenNewChange,
-  onOpenApiModal, onOpenBatchApprove, onMarkAllUploaded, onSetStatus, onRequestReject, onDeleteChange
+  onOpenApiModal, onOpenBatchApprove, onTriggerDeploy, onMarkAllUploaded, onSetStatus, onRequestReject, onDeleteChange
 }) => {
   const [filter, setFilter] = useState<"all" | AprgitChangeStatus>("all");
 
@@ -102,15 +103,23 @@ export const AprgitProjectView: React.FC<AprgitProjectViewProps> = ({
               </button>
             )}
             {approvedCount > 0 && (
-              <button type="button" onClick={onMarkAllUploaded} className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold bg-purple-400 hover:bg-purple-300 text-black cursor-pointer">
-                <UploadCloud className="w-4 h-4" />
-                <span>Marcar {approvedCount} aprobados como Subido (Git)</span>
-              </button>
+              <>
+                {project.config.githubRepo && (
+                  <button type="button" disabled={loading} onClick={onTriggerDeploy} className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold bg-emerald-400 hover:bg-emerald-300 text-black cursor-pointer disabled:opacity-50">
+                    <Rocket className="w-4 h-4" />
+                    <span>Desplegar a Producción (Git)</span>
+                  </button>
+                )}
+                <button type="button" onClick={onMarkAllUploaded} className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold bg-purple-400 hover:bg-purple-300 text-black cursor-pointer">
+                  <UploadCloud className="w-4 h-4" />
+                  <span>Marcar {approvedCount} aprobados como Subido (Git)</span>
+                </button>
+              </>
             )}
           </div>
           <span className="text-[11px] text-neutral-300">
             {approvedCount > 0
-              ? <>Siguiente paso: en tu chat di <code className="px-1.5 py-0.5 rounded bg-[#121212] text-emerald-300 font-mono">sube los aprobados de aprgit</code> para desplegar a producción.</>
+              ? <>Automático vía GitHub Actions o en tu chat di <code className="px-1.5 py-0.5 rounded bg-[#121212] text-emerald-300 font-mono">sube los aprobados de aprgit</code>.</>
               : "Listos para aprobar en lote"}
           </span>
         </div>

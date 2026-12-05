@@ -108,7 +108,11 @@ export const AprgitProjectView: React.FC<AprgitProjectViewProps> = ({
               </button>
             )}
           </div>
-          <span className="text-[11px] text-neutral-400">Listos para aplicar en lote</span>
+          <span className="text-[11px] text-neutral-300">
+            {approvedCount > 0
+              ? <>Siguiente paso: en tu chat di <code className="px-1.5 py-0.5 rounded bg-[#121212] text-emerald-300 font-mono">sube los aprobados de aprgit</code> para desplegar a producción.</>
+              : "Listos para aprobar en lote"}
+          </span>
         </div>
       )}
 

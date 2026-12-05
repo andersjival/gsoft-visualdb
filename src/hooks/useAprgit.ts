@@ -1,4 +1,4 @@
-import { useState, useCallback } from "react";
+import { useState, useCallback, useEffect } from "react";
 import { AprgitChangeItem, AprgitChangeStatus, AprgitProdTarget, AprgitProjectSummary } from "../types/aprgit";
 import {
   fetchAprgitProjects,
@@ -11,15 +11,42 @@ import {
   deleteAprgitChange
 } from "../services/aprgitApi";
 
+const STATUS_NOTICE: Record<AprgitChangeStatus, string> = {
+  pending: "Cambio marcado como Pendiente.",
+  reviewed: "Cambio marcado como Revisado.",
+  approved: "Aprobado y guardado. En tu chat di «sube los aprobados de aprgit» para enviarlo a producción.",
+  rejected: "Cambio marcado como Rechazado con comentario.",
+  uploaded: "Cambio marcado como Subido a producción."
+};
+
+const readUrlProjectId = () => {
+  if (typeof window === "undefined") return null;
+  return new URLSearchParams(window.location.search).get("project");
+};
+
+const writeUrlProjectId = (projectId: string | null) => {
+  if (typeof window === "undefined") return;
+  const path = window.location.pathname.startsWith("/aprgit") ? "/aprgit" : window.location.pathname;
+  const next = projectId ? `${path}?project=${encodeURIComponent(projectId)}` : path;
+  window.history.replaceState(null, "", next);
+};
+
 export function useAprgit() {
   const [projects, setProjects] = useState<AprgitProjectSummary[]>([]);
-  const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
+  const [selectedProjectId, setSelectedProjectId] = useState<string | null>(() => readUrlProjectId());
   const [changes, setChanges] = useState<AprgitChangeItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
 
   const selectedProject = projects.find((p) => p.id === selectedProjectId) || null;
+
+  useEffect(() => {
+    if (!notice) return;
+    const t = setTimeout(() => setNotice(null), 6000);
+    return () => clearTimeout(t);
+  }, [notice]);
 
   const loadProjects = useCallback(async () => {
     setLoading(true);
@@ -36,6 +63,7 @@ export function useAprgit() {
 
   const openProject = useCallback(async (projectId: string) => {
     setSelectedProjectId(projectId);
+    writeUrlProjectId(projectId);
     setLoading(true);
     setError(null);
     try {
@@ -49,6 +77,12 @@ export function useAprgit() {
     }
   }, []);
 
+  const closeProject = useCallback(async () => {
+    setSelectedProjectId(null);
+    writeUrlProjectId(null);
+    await loadProjects();
+  }, [loadProjects]);
+
   const refreshActiveProject = useCallback(async () => {
     if (!selectedProjectId) return loadProjects();
     await openProject(selectedProjectId);
@@ -61,6 +95,7 @@ export function useAprgit() {
     try {
       const next = await updateAprgitChangeStatus({ projectId: selectedProjectId, id, status, rejectionComment });
       setChanges(next);
+      setNotice(STATUS_NOTICE[status]);
     } catch (err: any) {
       setError(err.message || "No se pudo actualizar el cambio");
       throw err;
@@ -111,6 +146,7 @@ export function useAprgit() {
     try {
       const next = await approveAllReviewedChanges(selectedProjectId);
       setChanges(next);
+      setNotice("Cambios revisados aprobados. En tu chat di «sube los aprobados de aprgit» para desplegar a producción.");
     } catch (err: any) {
       setError(err.message || "Error aprobando revisados");
     } finally {
@@ -125,6 +161,7 @@ export function useAprgit() {
     try {
       const next = await markApprovedChangesUploaded(selectedProjectId);
       setChanges(next);
+      setNotice("Cambios aprobados marcados como Subido.");
     } catch (err: any) {
       setError(err.message || "Error marcando como subidos");
     } finally {
@@ -147,8 +184,8 @@ export function useAprgit() {
 
   return {
     projects, selectedProject, selectedProjectId, setSelectedProjectId,
-    changes, loading, busyId, error, setError,
-    loadProjects, openProject, refreshActiveProject,
+    changes, loading, busyId, error, setError, notice, setNotice,
+    loadProjects, openProject, closeProject, refreshActiveProject,
     handleSetStatus, handleAddChange, handleSaveProject,
     handleApproveAllReviewed, handleMarkAllUploaded, handleDeleteChange
   };

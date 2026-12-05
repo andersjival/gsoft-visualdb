@@ -8,7 +8,7 @@ import {
 } from "../types/aprgit";
 
 export async function fetchAprgitProjects(): Promise<AprgitProjectSummary[]> {
-  const res = await fetch("/api/aprgit/projects", { headers: getHeaders() });
+  const res = await fetch("/api/aprgit/projects", { cache: "no-store", headers: getHeaders() });
   const data = await res.json();
   if (!res.ok || !data.success) throw new Error(data.error || "Error al cargar proyectos en Aprgit");
   return data.projects || [];
@@ -38,6 +38,7 @@ export async function fetchAprgitChanges(projectId: string): Promise<{
   changes: AprgitChangeItem[];
 }> {
   const res = await fetch(`/api/aprgit/changes?projectId=${encodeURIComponent(projectId)}`, {
+    cache: "no-store",
     headers: getHeaders()
   });
   const data = await res.json();

@@ -1,12 +1,16 @@
 import {
   aprgitCorsHeaders,
   aprgitJson,
+  approveReviewedChangesD1,
   authorizeAprgit,
   buildDefaultProjectConfig,
+  deleteAprgitChangeD1,
   getAprgitChanges,
   getAprgitProjectsMeta,
   getVisualProjects,
-  saveAprgitChanges,
+  insertAprgitChange,
+  markChangesUploadedD1,
+  updateAprgitChangeStatusD1,
   AprgitChangeItem,
   AprgitChangeStatus
 } from "../_aprgitStore";
@@ -49,45 +53,24 @@ export const onRequestPost = async (context: any) => {
     const projectId = String(body.projectId || "").trim();
     if (!projectId) return aprgitJson({ success: false, error: "projectId es requerido" }, 400);
 
-    const items = await getAprgitChanges(projectId, context.env);
-    const now = new Date().toISOString();
-
     if (body.action === "approve-reviewed") {
-      let updatedCount = 0;
-      const next = items.map((it) => {
-        if (it.status !== "reviewed") return it;
-        updatedCount++;
-        return { ...it, status: "approved" as const, approvedAt: now, updatedAt: now };
-      });
-      await saveAprgitChanges(projectId, next, context.env);
+      const updatedCount = await approveReviewedChangesD1(projectId, context.env);
+      const next = await getAprgitChanges(projectId, context.env);
       return aprgitJson({ success: true, updatedCount, changes: next });
     }
 
     if (body.action === "mark-uploaded") {
-      const targetIds: Set<string> | null = Array.isArray(body.ids)
-        ? new Set(body.ids.map((v: any) => String(v)))
-        : null;
+      const targetIds = Array.isArray(body.ids) ? body.ids.map((v: any) => String(v)) : null;
       const uploadedSha = body.uploadedCommitSha ? String(body.uploadedCommitSha).trim() : undefined;
-      let updatedCount = 0;
-      const next = items.map((it) => {
-        const matches = targetIds ? targetIds.has(it.id) : it.status === "approved";
-        if (!matches) return it;
-        updatedCount++;
-        return {
-          ...it,
-          status: "uploaded" as const,
-          uploadedAt: now,
-          updatedAt: now,
-          ...(uploadedSha ? { uploadedCommitSha: uploadedSha } : {})
-        };
-      });
-      await saveAprgitChanges(projectId, next, context.env);
+      const updatedCount = await markChangesUploadedD1(projectId, targetIds, uploadedSha, context.env);
+      const next = await getAprgitChanges(projectId, context.env);
       return aprgitJson({ success: true, updatedCount, changes: next });
     }
 
     const title = String(body.title || "").trim();
     if (!title) return aprgitJson({ success: false, error: "El nombre/título del cambio es requerido" }, 400);
 
+    const now = new Date().toISOString();
     const newItem: AprgitChangeItem = {
       id: `chg_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
       projectId,
@@ -100,8 +83,8 @@ export const onRequestPost = async (context: any) => {
       createdAt: now,
       updatedAt: now
     };
-    const next = [...items, newItem];
-    await saveAprgitChanges(projectId, next, context.env);
+    await insertAprgitChange(newItem, context.env);
+    const next = await getAprgitChanges(projectId, context.env);
     return aprgitJson({ success: true, change: newItem, changes: next });
   } catch (err: any) {
     return aprgitJson({ success: false, error: err.message }, 500);
@@ -124,27 +107,19 @@ export const onRequestPatch = async (context: any) => {
       return aprgitJson({ success: false, error: "Debes escribir un comentario explicando por qué se rechaza." }, 400);
     }
 
-    const items = await getAprgitChanges(projectId, context.env);
-    const now = new Date().toISOString();
-    let updatedItem: AprgitChangeItem | null = null;
-    const next = items.map((it) => {
-      if (it.id !== id) return it;
-      updatedItem = {
-        ...it,
+    const updatedItem = await updateAprgitChangeStatusD1(
+      {
+        projectId,
+        id,
         status,
-        updatedAt: now,
-        ...(status === "reviewed" ? { reviewedAt: now } : {}),
-        ...(status === "approved" ? { approvedAt: now } : {}),
-        ...(status === "rejected" ? { rejectedAt: now, rejectionComment } : {}),
-        ...(status === "uploaded"
-          ? { uploadedAt: now, ...(body.uploadedCommitSha ? { uploadedCommitSha: String(body.uploadedCommitSha).trim() } : {}) }
-          : {})
-      };
-      return updatedItem;
-    });
+        rejectionComment,
+        uploadedCommitSha: body.uploadedCommitSha ? String(body.uploadedCommitSha).trim() : undefined
+      },
+      context.env
+    );
 
     if (!updatedItem) return aprgitJson({ success: false, error: "Cambio no encontrado" }, 404);
-    await saveAprgitChanges(projectId, next, context.env);
+    const next = await getAprgitChanges(projectId, context.env);
     return aprgitJson({ success: true, change: updatedItem, changes: next });
   } catch (err: any) {
     return aprgitJson({ success: false, error: err.message }, 500);
@@ -158,9 +133,8 @@ export const onRequestDelete = async (context: any) => {
     const projectId = (url.searchParams.get("projectId") || "").trim();
     const id = (url.searchParams.get("id") || "").trim();
     if (!projectId || !id) return aprgitJson({ success: false, error: "projectId e id son requeridos" }, 400);
-    const items = await getAprgitChanges(projectId, context.env);
-    const next = items.filter((it) => it.id !== id);
-    await saveAprgitChanges(projectId, next, context.env);
+    await deleteAprgitChangeD1(projectId, id, context.env);
+    const next = await getAprgitChanges(projectId, context.env);
     return aprgitJson({ success: true, changes: next });
   } catch (err: any) {
     return aprgitJson({ success: false, error: err.message }, 500);

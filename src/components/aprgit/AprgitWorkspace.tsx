@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from "react";
-import { GitBranch, Database, LogOut, AlertCircle } from "lucide-react";
+import { GitBranch, Database, LogOut, AlertCircle, CheckCircle2 } from "lucide-react";
 import { useAprgit } from "../../hooks/useAprgit";
 import { AprgitChangeItem, AprgitProjectSummary } from "../../types/aprgit";
 import { AprgitProjectSelector } from "./AprgitProjectSelector";
@@ -26,7 +26,12 @@ export const AprgitWorkspace: React.FC<AprgitWorkspaceProps> = ({
   const [isChangeModalOpen, setIsChangeModalOpen] = useState(false);
   const [isApiModalOpen, setIsApiModalOpen] = useState(false);
 
-  useEffect(() => { a.loadProjects(); }, []);
+  useEffect(() => {
+    a.loadProjects();
+    if (a.selectedProjectId) {
+      a.openProject(a.selectedProjectId);
+    }
+  }, []);
 
   return (
     <div className="min-h-screen bg-[#121212] text-neutral-100 flex flex-col">
@@ -49,6 +54,15 @@ export const AprgitWorkspace: React.FC<AprgitWorkspaceProps> = ({
           </div>
         </div>
       </header>
+
+      {a.notice && (
+        <div className="max-w-5xl mx-auto w-full px-4 sm:px-6 pt-4">
+          <div className="p-3 rounded-xl bg-emerald-950/40 border border-emerald-700/50 text-xs text-emerald-200 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2"><CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" /><span>{a.notice}</span></div>
+            <button type="button" onClick={() => a.setNotice(null)} className="text-emerald-300 hover:text-white text-xs shrink-0 cursor-pointer">Cerrar</button>
+          </div>
+        </div>
+      )}
 
       {a.error && (
         <div className="max-w-5xl mx-auto w-full px-4 sm:px-6 pt-4">
@@ -75,7 +89,7 @@ export const AprgitWorkspace: React.FC<AprgitWorkspaceProps> = ({
             changes={a.changes}
             loading={a.loading}
             busyId={a.busyId}
-            onBack={() => { a.setSelectedProjectId(null); a.loadProjects(); }}
+            onBack={a.closeProject}
             onRefresh={a.refreshActiveProject}
             onOpenConfig={() => setProjectModal({ open: true, editing: a.selectedProject })}
             onOpenNewChange={() => setIsChangeModalOpen(true)}

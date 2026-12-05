@@ -17,15 +17,17 @@ import { PostLoginHub } from "./components/PostLoginHub";
 import { AprgitWorkspace } from "./components/aprgit/AprgitWorkspace";
 
 const WORKSPACE_STORAGE_KEY = "gsoft_workspace_mode";
+const isAprgitPath = () => typeof window !== "undefined" && /^\/aprgit(\/|$)/.test(window.location.pathname);
 
 export const App: React.FC = () => {
   const [token, setToken] = useState<string | null>(getStoredToken());
   const [user, setUser] = useState<string | null>("Anders Jival");
   const [isAuthChecking, setIsAuthChecking] = useState(true);
   const [workspaceMode, setWorkspaceMode] = useState<"hub" | "visualdb" | "aprgit">(() => {
+    if (isAprgitPath()) return "aprgit";
     try {
       const saved = sessionStorage.getItem(WORKSPACE_STORAGE_KEY);
-      return saved === "visualdb" || saved === "aprgit" ? saved : "hub";
+      return saved === "visualdb" ? saved : "hub";
     } catch { return "hub"; }
   });
   const [mainTab, setMainTab] = useState<"database" | "r2" | "kv">("database");
@@ -50,10 +52,24 @@ export const App: React.FC = () => {
       const existing = getStoredToken();
       if (existing && (await verifyToken(existing))) {
         setToken(existing);
-        await proj.loadProjectsAndCatalog();
+        if (!isAprgitPath()) await proj.loadProjectsAndCatalog();
       } else { clearStoredToken(); setToken(null); }
       setIsAuthChecking(false);
     })();
+  }, []);
+
+  useEffect(() => {
+    document.title = workspaceMode === "aprgit"
+      ? "Aprgit — Control de cambios"
+      : "GeoSoft VisualDB — Panel de Bases de Datos D1";
+  }, [workspaceMode]);
+
+  useEffect(() => {
+    const onPopState = () => {
+      setWorkspaceMode(isAprgitPath() ? "aprgit" : (sessionStorage.getItem(WORKSPACE_STORAGE_KEY) === "visualdb" ? "visualdb" : "hub"));
+    };
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
   }, []);
 
   useEffect(() => {
@@ -99,15 +115,37 @@ export const App: React.FC = () => {
   const switchWorkspace = (mode: "hub" | "visualdb" | "aprgit") => {
     setWorkspaceMode(mode);
     try { sessionStorage.setItem(WORKSPACE_STORAGE_KEY, mode); } catch {}
+    if (typeof window !== "undefined") {
+      if (mode === "aprgit" && !isAprgitPath()) {
+        window.history.pushState(null, "", "/aprgit");
+      } else if (mode !== "aprgit" && isAprgitPath()) {
+        window.history.pushState(null, "", "/");
+      }
+    }
+    if (mode === "visualdb" && proj.allDatabases.length === 0 && !proj.loadingProjects) {
+      proj.loadProjectsAndCatalog();
+    }
   };
 
   const handleLogout = () => {
     clearStoredToken();
     setToken(null);
-    switchWorkspace("hub");
+    switchWorkspace(isAprgitPath() ? "aprgit" : "hub");
   };
 
-  if (!token) return <LoginModal onSuccess={(t, u) => { setToken(t); setUser(u); switchWorkspace("hub"); proj.loadProjectsAndCatalog(); }} />;
+  if (!token) {
+    return (
+      <LoginModal
+        onSuccess={(t, u) => {
+          setToken(t);
+          setUser(u);
+          const nextMode = isAprgitPath() ? "aprgit" : "hub";
+          switchWorkspace(nextMode);
+          if (nextMode !== "aprgit") proj.loadProjectsAndCatalog();
+        }}
+      />
+    );
+  }
 
   if (workspaceMode === "hub") {
     return (

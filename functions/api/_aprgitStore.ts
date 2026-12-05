@@ -1,5 +1,8 @@
 import { verifySessionToken } from "./_auth";
+import { runD1Sql } from "./_cf";
 import { VISUALDB_KV_NAMESPACE_ID, getVisualProjects, saveVisualProjects, VisualProjectRecord } from "./_store";
+
+export const APRGIT_D1_DATABASE_ID = "6470d0e1-c476-41bd-aff5-5763bddd10a0";
 
 export type AprgitChangeStatus = "pending" | "reviewed" | "approved" | "rejected" | "uploaded";
 
@@ -47,29 +50,116 @@ function getCreds(env?: Record<string, any>) {
   return { accountId, token };
 }
 
-async function kvGet<T>(key: string, fallback: T, env?: Record<string, any>): Promise<T> {
+async function kvGetLegacy<T>(key: string, fallback: T, env?: Record<string, any>): Promise<T> {
   const { accountId, token } = getCreds(env);
   const url = `https://api.cloudflare.com/client/v4/accounts/${accountId}/storage/kv/namespaces/${VISUALDB_KV_NAMESPACE_ID}/values/${encodeURIComponent(key)}`;
   const res = await fetch(url, { method: "GET", headers: { Authorization: `Bearer ${token}` } });
-  if (res.status === 404) return fallback;
-  if (!res.ok) throw new Error(`KV read error (${res.status}) for ${key}`);
+  if (res.status === 404 || !res.ok) return fallback;
   const text = await res.text();
   if (!text) return fallback;
   try { return JSON.parse(text) as T; } catch { return fallback; }
 }
 
-async function kvPut<T>(key: string, value: T, env?: Record<string, any>): Promise<void> {
-  const { accountId, token } = getCreds(env);
-  const url = `https://api.cloudflare.com/client/v4/accounts/${accountId}/storage/kv/namespaces/${VISUALDB_KV_NAMESPACE_ID}/values/${encodeURIComponent(key)}`;
-  const res = await fetch(url, {
-    method: "PUT",
-    headers: { Authorization: `Bearer ${token}`, "Content-Type": "text/plain; charset=utf-8" },
-    body: JSON.stringify(value)
-  });
-  if (!res.ok) {
-    const errText = await res.text().catch(() => "");
-    throw new Error(`KV write error (${res.status}): ${errText}`);
-  }
+let schemaReady = false;
+async function ensureSchema(env?: Record<string, any>): Promise<void> {
+  if (schemaReady) return;
+  await runD1Sql(
+    APRGIT_D1_DATABASE_ID,
+    `CREATE TABLE IF NOT EXISTS aprgit_settings (
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    )`,
+    [],
+    env,
+    "george"
+  );
+  await runD1Sql(
+    APRGIT_D1_DATABASE_ID,
+    `CREATE TABLE IF NOT EXISTS aprgit_projects_meta (
+      project_id TEXT PRIMARY KEY,
+      preview_branch TEXT NOT NULL,
+      preview_url TEXT NOT NULL,
+      prod_targets TEXT NOT NULL,
+      github_repo TEXT,
+      updated_at TEXT NOT NULL
+    )`,
+    [],
+    env,
+    "george"
+  );
+  await runD1Sql(
+    APRGIT_D1_DATABASE_ID,
+    `CREATE TABLE IF NOT EXISTS aprgit_changes (
+      id TEXT PRIMARY KEY,
+      project_id TEXT NOT NULL,
+      parent_change_id TEXT,
+      title TEXT NOT NULL,
+      description TEXT,
+      branch TEXT NOT NULL,
+      commit_sha TEXT,
+      status TEXT NOT NULL,
+      rejection_comment TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      reviewed_at TEXT,
+      approved_at TEXT,
+      rejected_at TEXT,
+      uploaded_at TEXT,
+      uploaded_commit_sha TEXT
+    )`,
+    [],
+    env,
+    "george"
+  );
+  await runD1Sql(
+    APRGIT_D1_DATABASE_ID,
+    `CREATE INDEX IF NOT EXISTS idx_aprgit_changes_project ON aprgit_changes(project_id, created_at)`,
+    [],
+    env,
+    "george"
+  );
+  schemaReady = true;
+}
+
+async function getSetting(key: string, env?: Record<string, any>): Promise<string | null> {
+  await ensureSchema(env);
+  const res = await runD1Sql(APRGIT_D1_DATABASE_ID, `SELECT value FROM aprgit_settings WHERE key = ? LIMIT 1`, [key], env, "george");
+  return res.results?.[0]?.value ?? null;
+}
+
+async function setSetting(key: string, value: string, env?: Record<string, any>): Promise<void> {
+  await ensureSchema(env);
+  const now = new Date().toISOString();
+  await runD1Sql(
+    APRGIT_D1_DATABASE_ID,
+    `INSERT INTO aprgit_settings (key, value, updated_at) VALUES (?, ?, ?)
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+    [key, value, now],
+    env,
+    "george"
+  );
+}
+
+function rowToChange(r: any): AprgitChangeItem {
+  return {
+    id: r.id,
+    projectId: r.project_id,
+    parentChangeId: r.parent_change_id ?? null,
+    title: r.title,
+    ...(r.description ? { description: r.description } : {}),
+    branch: r.branch || "pw",
+    ...(r.commit_sha ? { commitSha: r.commit_sha } : {}),
+    status: r.status as AprgitChangeStatus,
+    ...(r.rejection_comment ? { rejectionComment: r.rejection_comment } : {}),
+    createdAt: r.created_at,
+    updatedAt: r.updated_at,
+    ...(r.reviewed_at ? { reviewedAt: r.reviewed_at } : {}),
+    ...(r.approved_at ? { approvedAt: r.approved_at } : {}),
+    ...(r.rejected_at ? { rejectedAt: r.rejected_at } : {}),
+    ...(r.uploaded_at ? { uploadedAt: r.uploaded_at } : {}),
+    ...(r.uploaded_commit_sha ? { uploadedCommitSha: r.uploaded_commit_sha } : {})
+  };
 }
 
 export function aprgitCorsHeaders() {
@@ -89,13 +179,23 @@ export function aprgitJson(body: any, status = 200) {
 }
 
 export async function getOrCreateAprgitApiKey(env?: Record<string, any>): Promise<AprgitApiKeyRecord> {
-  const existing = await kvGet<AprgitApiKeyRecord | null>("aprgit:api-key", null, env);
-  if (existing?.key) return existing;
+  const raw = await getSetting("api-key", env);
+  if (raw) {
+    try {
+      const parsed = JSON.parse(raw) as AprgitApiKeyRecord;
+      if (parsed?.key) return parsed;
+    } catch {}
+  }
+  const legacy = await kvGetLegacy<AprgitApiKeyRecord | null>("aprgit:api-key", null, env);
+  if (legacy?.key) {
+    await setSetting("api-key", JSON.stringify(legacy), env);
+    return legacy;
+  }
   const bytes = new Uint8Array(24);
   crypto.getRandomValues(bytes);
   const key = `apr_${Array.from(bytes).map((b) => b.toString(16).padStart(2, "0")).join("")}`;
   const created = { key, createdAt: new Date().toISOString() };
-  await kvPut("aprgit:api-key", created, env);
+  await setSetting("api-key", JSON.stringify(created), env);
   return created;
 }
 
@@ -104,7 +204,7 @@ export async function rotateAprgitApiKey(env?: Record<string, any>): Promise<Apr
   crypto.getRandomValues(bytes);
   const key = `apr_${Array.from(bytes).map((b) => b.toString(16).padStart(2, "0")).join("")}`;
   const next = { key, createdAt: new Date().toISOString() };
-  await kvPut("aprgit:api-key", next, env);
+  await setSetting("api-key", JSON.stringify(next), env);
   return next;
 }
 
@@ -121,7 +221,7 @@ export async function authorizeAprgit(context: any): Promise<boolean> {
   if (candidateKey) {
     const envKey = String(context.env?.APRGIT_API_KEY || "").trim();
     if (envKey && candidateKey === envKey) return true;
-    const stored = await kvGet<AprgitApiKeyRecord | null>("aprgit:api-key", null, context.env).catch(() => null);
+    const stored = await getOrCreateAprgitApiKey(context.env).catch(() => null);
     if (stored?.key && candidateKey === stored.key) return true;
   }
   return false;
@@ -153,20 +253,243 @@ export function buildDefaultProjectConfig(proj: { id: string; name: string }): A
 }
 
 export async function getAprgitProjectsMeta(env?: Record<string, any>): Promise<Record<string, AprgitProjectConfig>> {
-  return kvGet<Record<string, AprgitProjectConfig>>("aprgit:projects-meta", {}, env);
+  await ensureSchema(env);
+  const res = await runD1Sql(APRGIT_D1_DATABASE_ID, `SELECT * FROM aprgit_projects_meta`, [], env, "george");
+  if (!res.results.length && !(await getSetting("migrated:projects-meta", env))) {
+    const legacy = await kvGetLegacy<Record<string, AprgitProjectConfig>>("aprgit:projects-meta", {}, env);
+    for (const [pid, cfg] of Object.entries(legacy)) {
+      await upsertAprgitProjectMeta({ ...cfg, projectId: pid }, env);
+    }
+    await setSetting("migrated:projects-meta", "1", env);
+    return legacy;
+  }
+  const map: Record<string, AprgitProjectConfig> = {};
+  for (const r of res.results) {
+    let prodTargets: AprgitProdTarget[] = [];
+    try { prodTargets = JSON.parse(r.prod_targets || "[]"); } catch {}
+    map[r.project_id] = {
+      projectId: r.project_id,
+      previewBranch: r.preview_branch,
+      previewUrl: r.preview_url,
+      prodTargets,
+      ...(r.github_repo ? { githubRepo: r.github_repo } : {}),
+      updatedAt: r.updated_at
+    };
+  }
+  return map;
 }
 
-export async function saveAprgitProjectsMeta(meta: Record<string, AprgitProjectConfig>, env?: Record<string, any>): Promise<void> {
-  await kvPut("aprgit:projects-meta", meta, env);
+export async function upsertAprgitProjectMeta(cfg: AprgitProjectConfig, env?: Record<string, any>): Promise<void> {
+  await ensureSchema(env);
+  await runD1Sql(
+    APRGIT_D1_DATABASE_ID,
+    `INSERT INTO aprgit_projects_meta (project_id, preview_branch, preview_url, prod_targets, github_repo, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?)
+     ON CONFLICT(project_id) DO UPDATE SET
+       preview_branch = excluded.preview_branch,
+       preview_url = excluded.preview_url,
+       prod_targets = excluded.prod_targets,
+       github_repo = excluded.github_repo,
+       updated_at = excluded.updated_at`,
+    [
+      cfg.projectId,
+      cfg.previewBranch,
+      cfg.previewUrl,
+      JSON.stringify(cfg.prodTargets || []),
+      cfg.githubRepo || null,
+      cfg.updatedAt
+    ],
+    env,
+    "george"
+  );
+}
+
+async function migrateProjectChangesIfNeeded(projectId: string, env?: Record<string, any>): Promise<void> {
+  const flagKey = `migrated:changes:${projectId}`;
+  if (await getSetting(flagKey, env)) return;
+  const legacy = await kvGetLegacy<AprgitChangeItem[]>(`aprgit:changes:${projectId}`, [], env);
+  for (const it of legacy) {
+    await insertAprgitChange({ ...it, projectId }, env);
+  }
+  await setSetting(flagKey, "1", env);
 }
 
 export async function getAprgitChanges(projectId: string, env?: Record<string, any>): Promise<AprgitChangeItem[]> {
   if (!projectId) return [];
-  return kvGet<AprgitChangeItem[]>(`aprgit:changes:${projectId}`, [], env);
+  await ensureSchema(env);
+  await migrateProjectChangesIfNeeded(projectId, env);
+  const res = await runD1Sql(
+    APRGIT_D1_DATABASE_ID,
+    `SELECT * FROM aprgit_changes WHERE project_id = ? ORDER BY created_at ASC`,
+    [projectId],
+    env,
+    "george"
+  );
+  return res.results.map(rowToChange);
 }
 
-export async function saveAprgitChanges(projectId: string, items: AprgitChangeItem[], env?: Record<string, any>): Promise<void> {
-  await kvPut(`aprgit:changes:${projectId}`, items, env);
+export async function insertAprgitChange(item: AprgitChangeItem, env?: Record<string, any>): Promise<void> {
+  await ensureSchema(env);
+  await runD1Sql(
+    APRGIT_D1_DATABASE_ID,
+    `INSERT OR IGNORE INTO aprgit_changes (
+      id, project_id, parent_change_id, title, description, branch, commit_sha, status,
+      rejection_comment, created_at, updated_at, reviewed_at, approved_at, rejected_at, uploaded_at, uploaded_commit_sha
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [
+      item.id,
+      item.projectId,
+      item.parentChangeId ?? null,
+      item.title,
+      item.description ?? null,
+      item.branch || "pw",
+      item.commitSha ?? null,
+      item.status,
+      item.rejectionComment ?? null,
+      item.createdAt,
+      item.updatedAt,
+      item.reviewedAt ?? null,
+      item.approvedAt ?? null,
+      item.rejectedAt ?? null,
+      item.uploadedAt ?? null,
+      item.uploadedCommitSha ?? null
+    ],
+    env,
+    "george"
+  );
+}
+
+export async function updateAprgitChangeStatusD1(params: {
+  projectId: string;
+  id: string;
+  status: AprgitChangeStatus;
+  rejectionComment?: string;
+  uploadedCommitSha?: string;
+}, env?: Record<string, any>): Promise<AprgitChangeItem | null> {
+  await ensureSchema(env);
+  await migrateProjectChangesIfNeeded(params.projectId, env);
+  const now = new Date().toISOString();
+  const res = await runD1Sql(
+    APRGIT_D1_DATABASE_ID,
+    `UPDATE aprgit_changes SET
+      status = ?,
+      updated_at = ?,
+      reviewed_at = CASE WHEN ? = 'reviewed' THEN ? ELSE reviewed_at END,
+      approved_at = CASE WHEN ? = 'approved' THEN ? ELSE approved_at END,
+      rejected_at = CASE WHEN ? = 'rejected' THEN ? ELSE rejected_at END,
+      rejection_comment = CASE WHEN ? = 'rejected' THEN ? ELSE rejection_comment END,
+      uploaded_at = CASE WHEN ? = 'uploaded' THEN ? ELSE uploaded_at END,
+      uploaded_commit_sha = CASE WHEN ? = 'uploaded' AND ? IS NOT NULL THEN ? ELSE uploaded_commit_sha END
+     WHERE project_id = ? AND id = ?
+     RETURNING *`,
+    [
+      params.status,
+      now,
+      params.status, now,
+      params.status, now,
+      params.status, now,
+      params.status, params.rejectionComment ?? null,
+      params.status, now,
+      params.status, params.uploadedCommitSha ?? null, params.uploadedCommitSha ?? null,
+      params.projectId,
+      params.id
+    ],
+    env,
+    "george"
+  );
+  return res.results?.[0] ? rowToChange(res.results[0]) : null;
+}
+
+export async function approveReviewedChangesD1(projectId: string, env?: Record<string, any>): Promise<number> {
+  await ensureSchema(env);
+  await migrateProjectChangesIfNeeded(projectId, env);
+  const now = new Date().toISOString();
+  const res = await runD1Sql(
+    APRGIT_D1_DATABASE_ID,
+    `UPDATE aprgit_changes SET status = 'approved', approved_at = ?, updated_at = ?
+     WHERE project_id = ? AND status = 'reviewed'`,
+    [now, now, projectId],
+    env,
+    "george"
+  );
+  return Number(res.meta?.changes || 0);
+}
+
+export async function markChangesUploadedD1(
+  projectId: string,
+  targetIds: string[] | null,
+  uploadedSha?: string,
+  env?: Record<string, any>
+): Promise<number> {
+  await ensureSchema(env);
+  await migrateProjectChangesIfNeeded(projectId, env);
+  const now = new Date().toISOString();
+  if (targetIds && targetIds.length > 0) {
+    const placeholders = targetIds.map(() => "?").join(",");
+    const res = await runD1Sql(
+      APRGIT_D1_DATABASE_ID,
+      `UPDATE aprgit_changes
+       SET status = 'uploaded', uploaded_at = ?, updated_at = ?,
+           uploaded_commit_sha = COALESCE(?, uploaded_commit_sha)
+       WHERE project_id = ? AND id IN (${placeholders})`,
+      [now, now, uploadedSha || null, projectId, ...targetIds],
+      env,
+      "george"
+    );
+    return Number(res.meta?.changes || 0);
+  }
+  const res = await runD1Sql(
+    APRGIT_D1_DATABASE_ID,
+    `UPDATE aprgit_changes
+     SET status = 'uploaded', uploaded_at = ?, updated_at = ?,
+         uploaded_commit_sha = COALESCE(?, uploaded_commit_sha)
+     WHERE project_id = ? AND status = 'approved'`,
+    [now, now, uploadedSha || null, projectId],
+    env,
+    "george"
+  );
+  return Number(res.meta?.changes || 0);
+}
+
+export async function deleteAprgitChangeD1(projectId: string, id: string, env?: Record<string, any>): Promise<void> {
+  await ensureSchema(env);
+  await migrateProjectChangesIfNeeded(projectId, env);
+  await runD1Sql(
+    APRGIT_D1_DATABASE_ID,
+    `DELETE FROM aprgit_changes WHERE project_id = ? AND id = ?`,
+    [projectId, id],
+    env,
+    "george"
+  );
+}
+
+export async function getAllAprgitStatusCounts(
+  projectIds: string[],
+  env?: Record<string, any>
+): Promise<Record<string, { pending: number; reviewed: number; approved: number; rejected: number; uploaded: number; total: number }>> {
+  await ensureSchema(env);
+  for (const pid of projectIds) {
+    await migrateProjectChangesIfNeeded(pid, env);
+  }
+  const res = await runD1Sql(
+    APRGIT_D1_DATABASE_ID,
+    `SELECT project_id, status, COUNT(*) as cnt FROM aprgit_changes GROUP BY project_id, status`,
+    [],
+    env,
+    "george"
+  );
+  const map: Record<string, { pending: number; reviewed: number; approved: number; rejected: number; uploaded: number; total: number }> = {};
+  for (const r of res.results) {
+    const pid = String(r.project_id);
+    if (!map[pid]) map[pid] = { pending: 0, reviewed: 0, approved: 0, rejected: 0, uploaded: 0, total: 0 };
+    const st = String(r.status) as AprgitChangeStatus;
+    const cnt = Number(r.cnt || 0);
+    if (st in map[pid]) {
+      (map[pid] as any)[st] += cnt;
+    }
+    map[pid].total += cnt;
+  }
+  return map;
 }
 
 export { getVisualProjects, saveVisualProjects };

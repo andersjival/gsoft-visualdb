@@ -3,25 +3,18 @@ import {
   aprgitJson,
   authorizeAprgit,
   buildDefaultProjectConfig,
-  getAprgitChanges,
+  getAllAprgitStatusCounts,
   getAprgitProjectsMeta,
   getVisualProjects,
-  saveAprgitProjectsMeta,
   saveVisualProjects,
-  AprgitChangeStatus,
+  upsertAprgitProjectMeta,
   AprgitProjectConfig,
   VisualProjectRecord
 } from "../_aprgitStore";
 
 export const onRequestOptions = async () => new Response(null, { status: 204, headers: aprgitCorsHeaders() });
 
-function countStatuses(items: Array<{ status: AprgitChangeStatus }>) {
-  const counts = { pending: 0, reviewed: 0, approved: 0, rejected: 0, uploaded: 0, total: items.length };
-  for (const it of items) {
-    if (counts[it.status] !== undefined) counts[it.status]++;
-  }
-  return counts;
-}
+const EMPTY_COUNTS = { pending: 0, reviewed: 0, approved: 0, rejected: 0, uploaded: 0, total: 0 };
 
 export const onRequestGet = async (context: any) => {
   if (!(await authorizeAprgit(context))) return aprgitJson({ success: false, error: "No autorizado" }, 401);
@@ -30,22 +23,17 @@ export const onRequestGet = async (context: any) => {
       getVisualProjects(context.env),
       getAprgitProjectsMeta(context.env)
     ]);
+    const countsByProject = await getAllAprgitStatusCounts(visualProjects.map((p) => p.id), context.env);
 
-    const projects = await Promise.all(
-      visualProjects.map(async (vp) => {
-        const changes = await getAprgitChanges(vp.id, context.env).catch(() => []);
-        const config = metaMap[vp.id] || buildDefaultProjectConfig(vp);
-        return {
-          id: vp.id,
-          name: vp.name,
-          description: vp.description || "",
-          color: vp.color || "emerald",
-          databasesCount: Array.isArray(vp.databases) ? vp.databases.length : 0,
-          config,
-          counts: countStatuses(changes)
-        };
-      })
-    );
+    const projects = visualProjects.map((vp) => ({
+      id: vp.id,
+      name: vp.name,
+      description: vp.description || "",
+      color: vp.color || "emerald",
+      databasesCount: Array.isArray(vp.databases) ? vp.databases.length : 0,
+      config: metaMap[vp.id] || buildDefaultProjectConfig(vp),
+      counts: countsByProject[vp.id] || { ...EMPTY_COUNTS }
+    }));
 
     return aprgitJson({ success: true, projects });
   } catch (err: any) {
@@ -108,7 +96,7 @@ export const onRequestPost = async (context: any) => {
       githubRepo: body.githubRepo !== undefined ? String(body.githubRepo).trim() : baseCfg.githubRepo,
       updatedAt: now
     };
-    await saveAprgitProjectsMeta({ ...metaMap, [target.id]: nextCfg }, context.env);
+    await upsertAprgitProjectMeta(nextCfg, context.env);
 
     return aprgitJson({
       success: true,

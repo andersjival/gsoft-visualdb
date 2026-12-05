@@ -1,0 +1,99 @@
+import React, { useState, useEffect } from "react";
+import { GitBranch, Database, LogOut, AlertCircle } from "lucide-react";
+import { useAprgit } from "../../hooks/useAprgit";
+import { AprgitChangeItem, AprgitProjectSummary } from "../../types/aprgit";
+import { AprgitProjectSelector } from "./AprgitProjectSelector";
+import { AprgitProjectView } from "./AprgitProjectView";
+import { AprgitRejectModal } from "./modals/AprgitRejectModal";
+import { AprgitBatchConfirmModal } from "./modals/AprgitBatchConfirmModal";
+import { AprgitProjectConfigModal } from "./modals/AprgitProjectConfigModal";
+import { AprgitChangeModal } from "./modals/AprgitChangeModal";
+import { AprgitApiModal } from "./modals/AprgitApiModal";
+
+interface AprgitWorkspaceProps {
+  userName: string | null;
+  onSwitchToVisualDb: () => void;
+  onLogout: () => void;
+}
+
+export const AprgitWorkspace: React.FC<AprgitWorkspaceProps> = ({
+  userName, onSwitchToVisualDb, onLogout
+}) => {
+  const a = useAprgit();
+  const [rejectItem, setRejectItem] = useState<AprgitChangeItem | null>(null);
+  const [batchCount, setBatchCount] = useState<number | null>(null);
+  const [projectModal, setProjectModal] = useState<{ open: boolean; editing: AprgitProjectSummary | null }>({ open: false, editing: null });
+  const [isChangeModalOpen, setIsChangeModalOpen] = useState(false);
+  const [isApiModalOpen, setIsApiModalOpen] = useState(false);
+
+  useEffect(() => { a.loadProjects(); }, []);
+
+  return (
+    <div className="min-h-screen bg-[#121212] text-neutral-100 flex flex-col">
+      <header className="sticky top-0 z-30 bg-[#171717] border-b border-[#262626]">
+        <div className="max-w-5xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <div className="w-8 h-8 rounded-xl bg-sky-500/15 border border-sky-400/40 flex items-center justify-center text-sky-400">
+              <GitBranch className="w-4 h-4" />
+            </div>
+            <span className="font-bold text-sm text-white">Aprgit</span>
+            <span className="text-[11px] text-neutral-400 font-mono hidden sm:inline">Control de cambios</span>
+          </div>
+          <div className="flex items-center gap-2">
+            <button type="button" onClick={onSwitchToVisualDb} className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#202020] hover:bg-[#282828] text-[#3ecf8e] border border-[#2f2f2f] cursor-pointer">
+              <Database className="w-3.5 h-3.5" /><span>Ir a BD-Visual</span>
+            </button>
+            <button type="button" onClick={onLogout} title={`Salir (${userName || "Admin"})`} className="p-2 rounded-lg text-neutral-400 hover:text-rose-400 hover:bg-rose-950/20 cursor-pointer">
+              <LogOut className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {a.error && (
+        <div className="max-w-5xl mx-auto w-full px-4 sm:px-6 pt-4">
+          <div className="p-3 rounded-xl bg-rose-950/40 border border-rose-800/50 text-xs text-rose-200 flex items-center justify-between">
+            <div className="flex items-center gap-2"><AlertCircle className="w-4 h-4 text-rose-400 shrink-0" /><span>{a.error}</span></div>
+            <button type="button" onClick={() => a.setError(null)} className="text-rose-300 hover:text-white text-xs">Cerrar</button>
+          </div>
+        </div>
+      )}
+
+      <main className="flex-1">
+        {!a.selectedProject ? (
+          <AprgitProjectSelector
+            projects={a.projects}
+            loading={a.loading}
+            onSelectProject={a.openProject}
+            onCreateProject={() => setProjectModal({ open: true, editing: null })}
+            onOpenApiModal={() => setIsApiModalOpen(true)}
+            onRefresh={a.loadProjects}
+          />
+        ) : (
+          <AprgitProjectView
+            project={a.selectedProject}
+            changes={a.changes}
+            loading={a.loading}
+            busyId={a.busyId}
+            onBack={() => { a.setSelectedProjectId(null); a.loadProjects(); }}
+            onRefresh={a.refreshActiveProject}
+            onOpenConfig={() => setProjectModal({ open: true, editing: a.selectedProject })}
+            onOpenNewChange={() => setIsChangeModalOpen(true)}
+            onOpenApiModal={() => setIsApiModalOpen(true)}
+            onOpenBatchApprove={(count) => setBatchCount(count)}
+            onMarkAllUploaded={a.handleMarkAllUploaded}
+            onSetStatus={(id, s) => a.handleSetStatus(id, s)}
+            onRequestReject={(item) => setRejectItem(item)}
+            onDeleteChange={a.handleDeleteChange}
+          />
+        )}
+      </main>
+
+      <AprgitRejectModal item={rejectItem} onClose={() => setRejectItem(null)} onConfirm={(comment) => a.handleSetStatus(rejectItem!.id, "rejected", comment)} />
+      <AprgitBatchConfirmModal count={batchCount} onClose={() => setBatchCount(null)} onConfirm={a.handleApproveAllReviewed} />
+      <AprgitProjectConfigModal isOpen={projectModal.open} editing={projectModal.editing} onClose={() => setProjectModal({ open: false, editing: null })} onSave={a.handleSaveProject} />
+      <AprgitChangeModal isOpen={isChangeModalOpen} defaultBranch={a.selectedProject?.config.previewBranch} onClose={() => setIsChangeModalOpen(false)} onCreate={a.handleAddChange} />
+      <AprgitApiModal isOpen={isApiModalOpen} onClose={() => setIsApiModalOpen(false)} />
+    </div>
+  );
+};

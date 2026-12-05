@@ -13,11 +13,21 @@ import { AiStatusBanner } from "./components/AiStatusBanner";
 import { R2StorageView } from "./components/R2StorageView";
 import { KvStorageView } from "./components/KvStorageView";
 import { AppModals } from "./components/AppModals";
+import { PostLoginHub } from "./components/PostLoginHub";
+import { AprgitWorkspace } from "./components/aprgit/AprgitWorkspace";
+
+const WORKSPACE_STORAGE_KEY = "gsoft_workspace_mode";
 
 export const App: React.FC = () => {
   const [token, setToken] = useState<string | null>(getStoredToken());
   const [user, setUser] = useState<string | null>("Anders Jival");
   const [isAuthChecking, setIsAuthChecking] = useState(true);
+  const [workspaceMode, setWorkspaceMode] = useState<"hub" | "visualdb" | "aprgit">(() => {
+    try {
+      const saved = sessionStorage.getItem(WORKSPACE_STORAGE_KEY);
+      return saved === "visualdb" || saved === "aprgit" ? saved : "hub";
+    } catch { return "hub"; }
+  });
   const [mainTab, setMainTab] = useState<"database" | "r2" | "kv">("database");
   const [editingRow, setEditingRow] = useState<Record<string, any> | null>(null);
   const [isInserting, setIsInserting] = useState(false);
@@ -86,7 +96,39 @@ export const App: React.FC = () => {
     );
   }
 
-  if (!token) return <LoginModal onSuccess={(t, u) => { setToken(t); setUser(u); proj.loadProjectsAndCatalog(); }} />;
+  const switchWorkspace = (mode: "hub" | "visualdb" | "aprgit") => {
+    setWorkspaceMode(mode);
+    try { sessionStorage.setItem(WORKSPACE_STORAGE_KEY, mode); } catch {}
+  };
+
+  const handleLogout = () => {
+    clearStoredToken();
+    setToken(null);
+    switchWorkspace("hub");
+  };
+
+  if (!token) return <LoginModal onSuccess={(t, u) => { setToken(t); setUser(u); switchWorkspace("hub"); proj.loadProjectsAndCatalog(); }} />;
+
+  if (workspaceMode === "hub") {
+    return (
+      <PostLoginHub
+        userName={user}
+        onSelectVisualDb={() => switchWorkspace("visualdb")}
+        onSelectAprgit={() => switchWorkspace("aprgit")}
+        onLogout={handleLogout}
+      />
+    );
+  }
+
+  if (workspaceMode === "aprgit") {
+    return (
+      <AprgitWorkspace
+        userName={user}
+        onSwitchToVisualDb={() => switchWorkspace("visualdb")}
+        onLogout={handleLogout}
+      />
+    );
+  }
 
   return (
     <div className="min-h-screen flex flex-col bg-[#121212] text-neutral-100 font-sans">
@@ -102,7 +144,8 @@ export const App: React.FC = () => {
         activeTab={mainTab}
         onSelectR2={() => setMainTab("r2")}
         onSelectKv={() => setMainTab("kv")}
-        onLogout={() => { clearStoredToken(); setToken(null); }}
+        onOpenAprgit={() => switchWorkspace("aprgit")}
+        onLogout={handleLogout}
         userName={user}
       />
 

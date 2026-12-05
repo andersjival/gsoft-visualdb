@@ -1,5 +1,5 @@
 import React from "react";
-import { Database, Terminal, LogOut, Bot, HardDrive, ExternalLink, Cloud, Zap, Layers } from "lucide-react";
+import { Database, Terminal, LogOut, Bot, HardDrive, ExternalLink, Cloud, Zap, Layers, GitBranch } from "lucide-react";
 import { D1Database, AccountKey, CloudflareAccountInfo } from "../types";
 
 interface NavbarProps {
@@ -14,6 +14,7 @@ interface NavbarProps {
   activeTab?: "database" | "r2" | "kv";
   onSelectR2?: () => void;
   onSelectKv?: () => void;
+  onOpenAprgit?: () => void;
   onLogout: () => void;
   userName: string | null;
 }
@@ -30,6 +31,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   activeTab = "database",
   onSelectR2,
   onSelectKv,
+  onOpenAprgit,
   onLogout,
   userName
 }) => {
@@ -164,6 +166,17 @@ export const Navbar: React.FC<NavbarProps> = ({
             <span>byfiocr.pages.dev</span>
             <ExternalLink className="w-3 h-3 text-neutral-500" />
           </a>
+
+          {onOpenAprgit && (
+            <button
+              onClick={onOpenAprgit}
+              title="Cambiar a Aprgit"
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-sky-950/30 hover:bg-sky-950/50 text-sky-300 border border-sky-500/40 transition cursor-pointer"
+            >
+              <GitBranch className="w-3.5 h-3.5" />
+              <span className="hidden md:inline">Aprgit</span>
+            </button>
+          )}
 
           <button
             onClick={onOpenSql}

@@ -33,7 +33,7 @@ export const App: React.FC = () => {
   const proj = useProjects();
   const isAiDb = db.selectedDb?.name === "byfio-agent-db" || (db.selectedDb?.name.includes("agent") ?? false);
   const isR2Db = db.selectedDb?.name === "byfiocr-r2-db";
-  const isByfioDb = db.selectedDb?.name === "byfiocr-v2-db" || isR2Db || db.selectedDb?.name === "byfiocr-db";
+  const isByfioDb = db.selectedDb?.name === "byfiocr-v2-db" || isR2Db || db.selectedDb?.name === "byfiocr-db" || db.selectedDb?.name === "byfiocr-pw-db";
 
   useEffect(() => {
     (async () => {

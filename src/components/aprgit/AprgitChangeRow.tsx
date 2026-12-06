@@ -21,20 +21,6 @@ const STATUS_BADGE: Record<AprgitChangeStatus, { label: string; cls: string }> =
   uploaded: { label: "Subido", cls: "bg-purple-950/70 text-purple-300 border-purple-700/60" }
 };
 
-const USER_TAG_COLORS = [
-  "bg-amber-500/15 text-amber-300 border-amber-500/40",
-  "bg-cyan-500/15 text-cyan-300 border-cyan-500/40",
-  "bg-emerald-500/15 text-emerald-300 border-emerald-500/40",
-  "bg-violet-500/15 text-violet-300 border-violet-500/40",
-  "bg-pink-500/15 text-pink-300 border-pink-500/40"
-];
-
-function userColorCls(email: string) {
-  let hash = 0;
-  for (let i = 0; i < email.length; i++) hash = (hash * 31 + email.charCodeAt(i)) >>> 0;
-  return USER_TAG_COLORS[hash % USER_TAG_COLORS.length];
-}
-
 function formatFallbackTime(iso?: string) {
   if (!iso) return "";
   try {
@@ -69,8 +55,8 @@ export const AprgitChangeRow: React.FC<AprgitChangeRowProps> = ({
           <span className="inline-flex items-center justify-center min-w-[26px] px-1.5 py-0.5 rounded-md text-[11px] font-mono font-bold bg-sky-500/20 text-sky-300 border border-sky-400/40" title={`Solicitud #${requestNumber}`}>
             #{requestNumber}
           </span>
-          <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold border ${userColorCls(authorLabel)}`}>
-            <Mail className="w-3 h-3 shrink-0" />
+          <span className="inline-flex items-center gap-1 text-[10px] font-medium text-amber-300">
+            <Mail className="w-2.5 h-2.5 shrink-0" />
             <span>{authorLabel}</span>
           </span>
           {computerTime && (

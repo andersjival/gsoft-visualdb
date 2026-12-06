@@ -479,7 +479,8 @@ export async function markChangesUploadedD1(
   await ensureSchema(env);
   await migrateProjectChangesIfNeeded(projectId, env);
   const now = new Date().toISOString();
-  if (targetIds && targetIds.length > 0) {
+  if (Array.isArray(targetIds)) {
+    if (targetIds.length === 0) return 0;
     const placeholders = targetIds.map(() => "?").join(",");
     const res = await runD1Sql(
       APRGIT_D1_DATABASE_ID,

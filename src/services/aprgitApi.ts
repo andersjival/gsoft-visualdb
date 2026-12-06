@@ -10,9 +10,18 @@ import {
 
 export interface AprgitDeployInfo {
   triggered: boolean;
+  deduplicated?: boolean;
   repo?: string;
   actionsUrl?: string;
   reason?: string;
+}
+
+export interface AprgitWorkflowRunInfo {
+  status: string;
+  conclusion: string | null;
+  htmlUrl?: string;
+  runNumber?: number;
+  updatedAt?: string;
 }
 
 export function getLocalClientTimestamp(): string {
@@ -146,6 +155,16 @@ export async function triggerAprgitDeploy(projectId: string): Promise<AprgitDepl
   const data = await res.json();
   if (!res.ok || !data.success) throw new Error(data.error || "No se pudo disparar el deploy");
   return data.deploy;
+}
+
+export async function fetchAprgitDeployRun(projectId: string): Promise<AprgitWorkflowRunInfo | null> {
+  const res = await fetch(`/api/aprgit/deploy?projectId=${encodeURIComponent(projectId)}`, {
+    cache: "no-store",
+    headers: getAprgitHeaders()
+  });
+  if (!res.ok) return null;
+  const data = await res.json().catch(() => null);
+  return data?.success ? (data.run || null) : null;
 }
 
 export async function markApprovedChangesUploaded(projectId: string): Promise<AprgitChangeItem[]> {

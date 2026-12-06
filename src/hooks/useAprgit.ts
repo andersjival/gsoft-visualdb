@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect } from "react";
+import { useState, useCallback, useEffect, useRef } from "react";
 import { AprgitChangeItem, AprgitChangeStatus, AprgitProdTarget, AprgitProjectSummary } from "../types/aprgit";
 import {
   fetchAprgitProjects,
@@ -9,7 +9,9 @@ import {
   approveAllReviewedChanges,
   markApprovedChangesUploaded,
   deleteAprgitChange,
-  triggerAprgitDeploy
+  triggerAprgitDeploy,
+  fetchAprgitDeployRun,
+  AprgitWorkflowRunInfo
 } from "../services/aprgitApi";
 
 const STATUS_NOTICE: Record<AprgitChangeStatus, string> = {
@@ -46,8 +48,14 @@ export function useAprgit() {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<AprgitNoticeState | null>(null);
+  const [deployRun, setDeployRun] = useState<AprgitWorkflowRunInfo | null>(null);
+  const prevChangesRef = useRef<AprgitChangeItem[]>([]);
 
   const selectedProject = projects.find((p) => p.id === selectedProjectId) || null;
+
+  useEffect(() => {
+    prevChangesRef.current = changes;
+  }, [changes]);
 
   useEffect(() => {
     if (!notice || notice.sticky) return;
@@ -74,8 +82,12 @@ export function useAprgit() {
     setLoading(true);
     setError(null);
     try {
-      const res = await fetchAprgitChanges(projectId);
+      const [res, run] = await Promise.all([
+        fetchAprgitChanges(projectId),
+        fetchAprgitDeployRun(projectId).catch(() => null)
+      ]);
       setChanges(res.changes);
+      setDeployRun(run);
       setProjects((prev) => prev.map((p) => (p.id === projectId ? { ...p, config: res.config } : p)));
     } catch (err: any) {
       setError(err.message || "Error al cargar cambios");
@@ -86,9 +98,54 @@ export function useAprgit() {
 
   const closeProject = useCallback(async () => {
     setSelectedProjectId(null);
+    setDeployRun(null);
     writeUrlProjectId(null);
     await loadProjects();
   }, [loadProjects]);
+
+  const syncSilent = useCallback(async () => {
+    try {
+      if (!selectedProjectId) {
+        const list = await fetchAprgitProjects();
+        setProjects(list);
+        return;
+      }
+      const [res, run] = await Promise.all([
+        fetchAprgitChanges(selectedProjectId),
+        fetchAprgitDeployRun(selectedProjectId).catch(() => null)
+      ]);
+      const hadApproved = prevChangesRef.current.some((c) => c.status === "approved");
+      const nowUploaded = hadApproved && res.changes.some((c) => c.status === "uploaded" && prevChangesRef.current.find((p) => p.id === c.id)?.status === "approved");
+      setChanges(res.changes);
+      setDeployRun(run);
+      setProjects((prev) => prev.map((p) => (p.id === selectedProjectId ? { ...p, config: res.config } : p)));
+      if (nowUploaded) {
+        setNotice({
+          message: "¡Despliegue completado! Los cambios aprobados pasaron a Subido en vivo.",
+          url: run?.htmlUrl
+        });
+      }
+    } catch { /* silent background sync */ }
+  }, [selectedProjectId]);
+
+  const hasPendingDeploy = changes.some((c) => c.status === "approved") || deployRun?.status === "queued" || deployRun?.status === "in_progress";
+
+  useEffect(() => {
+    const ms = selectedProjectId ? (hasPendingDeploy ? 2500 : 6000) : 6000;
+    const interval = setInterval(() => {
+      if (typeof document === "undefined" || !document.hidden) void syncSilent();
+    }, ms);
+    const onWake = () => {
+      if (typeof document === "undefined" || !document.hidden) void syncSilent();
+    };
+    window.addEventListener("focus", onWake);
+    document.addEventListener("visibilitychange", onWake);
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener("focus", onWake);
+      document.removeEventListener("visibilitychange", onWake);
+    };
+  }, [selectedProjectId, hasPendingDeploy, syncSilent]);
 
   const refreshActiveProject = useCallback(async () => {
     if (!selectedProjectId) return loadProjects();
@@ -97,6 +154,15 @@ export function useAprgit() {
 
   const handleSetStatus = async (id: string, status: AprgitChangeStatus, rejectionComment?: string) => {
     if (!selectedProjectId) return;
+    const prevSnapshot = prevChangesRef.current;
+    // Actualización optimista instantánea en UI
+    setChanges((curr) =>
+      curr.map((c) =>
+        c.id === id
+          ? { ...c, status, ...(status === "rejected" && rejectionComment ? { rejectionComment } : {}), updatedAt: new Date().toISOString() }
+          : c
+      )
+    );
     setBusyId(id);
     setError(null);
     try {
@@ -104,10 +170,13 @@ export function useAprgit() {
       setChanges(res.changes);
       if (status === "approved" && res.deploy?.triggered) {
         setNotice({
-          message: `El cambio ya fue enviado a Git (${res.deploy.repo}). GitHub Actions lo está desplegando a producción sin gasto de IA.`,
+          message: res.deploy.deduplicated
+            ? `Aprobado instantáneamente. Se sumó al despliegue ya en cola en Git (${res.deploy.repo}).`
+            : `Aprobado instantáneamente. GitHub Actions está desplegando a producción (${res.deploy.repo}).`,
           url: res.deploy.actionsUrl,
           sticky: true
         });
+        void fetchAprgitDeployRun(selectedProjectId).then((r) => r && setDeployRun(r)).catch(() => {});
       } else if (status === "approved" && res.deploy && !res.deploy.triggered) {
         setNotice({
           message: `Aprobado y guardado (${res.deploy.reason || "sin deploy automático"}).`,
@@ -117,6 +186,7 @@ export function useAprgit() {
         setNotice({ message: STATUS_NOTICE[status] });
       }
     } catch (err: any) {
+      setChanges(prevSnapshot);
       setError(err.message || "No se pudo actualizar el cambio");
       throw err;
     } finally {
@@ -161,6 +231,8 @@ export function useAprgit() {
 
   const handleApproveAllReviewed = async () => {
     if (!selectedProjectId) return;
+    const prevSnapshot = prevChangesRef.current;
+    setChanges((curr) => curr.map((c) => (c.status === "reviewed" ? { ...c, status: "approved", updatedAt: new Date().toISOString() } : c)));
     setLoading(true);
     setError(null);
     try {
@@ -172,10 +244,12 @@ export function useAprgit() {
           url: res.deploy.actionsUrl,
           sticky: true
         });
+        void fetchAprgitDeployRun(selectedProjectId).then((r) => r && setDeployRun(r)).catch(() => {});
       } else {
         setNotice({ message: "Cambios revisados aprobados. En tu chat di «sube los aprobados de aprgit» para desplegar a producción.", sticky: true });
       }
     } catch (err: any) {
+      setChanges(prevSnapshot);
       setError(err.message || "Error aprobando revisados");
     } finally {
       setLoading(false);
@@ -202,6 +276,8 @@ export function useAprgit() {
 
   const handleMarkAllUploaded = async () => {
     if (!selectedProjectId) return;
+    const prevSnapshot = prevChangesRef.current;
+    setChanges((curr) => curr.map((c) => (c.status === "approved" ? { ...c, status: "uploaded", updatedAt: new Date().toISOString() } : c)));
     setLoading(true);
     setError(null);
     try {
@@ -209,6 +285,7 @@ export function useAprgit() {
       setChanges(next);
       setNotice({ message: "Cambios aprobados marcados como Subido." });
     } catch (err: any) {
+      setChanges(prevSnapshot);
       setError(err.message || "Error marcando como subidos");
     } finally {
       setLoading(false);
@@ -217,11 +294,14 @@ export function useAprgit() {
 
   const handleDeleteChange = async (id: string) => {
     if (!selectedProjectId) return;
+    const prevSnapshot = prevChangesRef.current;
+    setChanges((curr) => curr.filter((c) => c.id !== id));
     setBusyId(id);
     try {
       const next = await deleteAprgitChange(selectedProjectId, id);
       setChanges(next);
     } catch (err: any) {
+      setChanges(prevSnapshot);
       setError(err.message || "Error eliminando cambio");
     } finally {
       setBusyId(null);
@@ -230,7 +310,7 @@ export function useAprgit() {
 
   return {
     projects, selectedProject, selectedProjectId, setSelectedProjectId,
-    changes, loading, busyId, error, setError, notice, setNotice,
+    changes, loading, busyId, error, setError, notice, setNotice, deployRun,
     loadProjects, openProject, closeProject, refreshActiveProject,
     handleSetStatus, handleAddChange, handleSaveProject,
     handleApproveAllReviewed, handleMarkAllUploaded, handleTriggerDeploy, handleDeleteChange

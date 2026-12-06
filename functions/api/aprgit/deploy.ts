@@ -1,7 +1,20 @@
 import { aprgitCorsHeaders, aprgitJson, authorizeAprgit } from "../_aprgitStore";
-import { triggerGithubDeployForProject } from "../_aprgitDeploy";
+import { fetchLatestWorkflowRun, triggerGithubDeployForProject } from "../_aprgitDeploy";
 
 export const onRequestOptions = async () => new Response(null, { status: 204, headers: aprgitCorsHeaders() });
+
+export const onRequestGet = async (context: any) => {
+  if (!(await authorizeAprgit(context))) return aprgitJson({ success: false, error: "No autorizado" }, 401);
+  try {
+    const url = new URL(context.request.url);
+    const projectId = String(url.searchParams.get("projectId") || "").trim();
+    if (!projectId) return aprgitJson({ success: false, error: "projectId es requerido" }, 400);
+    const run = await fetchLatestWorkflowRun(projectId, context.env);
+    return aprgitJson({ success: true, run });
+  } catch (err: any) {
+    return aprgitJson({ success: false, error: err.message }, 500);
+  }
+};
 
 export const onRequestPost = async (context: any) => {
   if (!(await authorizeAprgit(context))) return aprgitJson({ success: false, error: "No autorizado" }, 401);

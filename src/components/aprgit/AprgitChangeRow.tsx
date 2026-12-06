@@ -98,8 +98,13 @@ export const AprgitChangeRow: React.FC<AprgitChangeRowProps> = ({
             <span className={`px-2 py-0.5 rounded-md text-[10px] font-bold border ${badge.cls}`}>{badge.label}</span>
             <span className="font-semibold text-sm text-white break-words">{item.title}</span>
             {item.commitSha && (
-              <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-[#222] text-neutral-400 border border-[#303030]">
+              <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-[#222] text-neutral-400 border border-[#303030]" title="Commit registrado del cambio">
                 {item.commitSha.slice(0, 8)}
+              </span>
+            )}
+            {item.uploadedCommitSha && item.uploadedCommitSha.slice(0, 8) !== item.commitSha?.slice(0, 8) && (
+              <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-purple-950/50 text-purple-300 border border-purple-700/50" title="Commit real en producción">
+                prod: {item.uploadedCommitSha.slice(0, 8)}
               </span>
             )}
           </div>

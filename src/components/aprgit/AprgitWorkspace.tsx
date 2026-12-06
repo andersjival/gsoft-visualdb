@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from "react";
-import { GitBranch, Database, LogOut, AlertCircle, CheckCircle2, Mail, Settings } from "lucide-react";
+import { GitBranch, Database, LogOut, AlertCircle, CheckCircle2, Mail, Settings, RefreshCw } from "lucide-react";
 import { useAprgit } from "../../hooks/useAprgit";
 import { getDefaultVisualAccountEmail, getStoredUserEmail, resolveConnectedUserEmail, setStoredUserEmail } from "../../services/auth";
 import { AprgitChangeItem, AprgitProjectSummary } from "../../types/aprgit";
@@ -120,6 +120,22 @@ export const AprgitWorkspace: React.FC<AprgitWorkspaceProps> = ({
               )}
               <button type="button" onClick={() => a.setNotice(null)} className="text-emerald-300 hover:text-white text-xs cursor-pointer">Cerrar</button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {a.selectedProject && (a.deployRun?.status === "queued" || a.deployRun?.status === "in_progress") && (
+        <div className="max-w-5xl mx-auto w-full px-4 sm:px-6 pt-3">
+          <div className="px-3.5 py-2 rounded-xl bg-sky-950/50 border border-sky-500/40 text-xs text-sky-100 flex items-center justify-between gap-2">
+            <span className="flex items-center gap-2">
+              <RefreshCw className="w-3.5 h-3.5 text-sky-400 animate-spin" />
+              <span>{a.deployRun.status === "queued" ? "GitHub Actions en cola..." : `GitHub Actions desplegando corrida #${a.deployRun.runNumber || ""} en vivo...`}</span>
+            </span>
+            {a.deployRun.htmlUrl && (
+              <a href={a.deployRun.htmlUrl} target="_blank" rel="noopener noreferrer" className="text-sky-300 hover:text-white underline font-medium">
+                Ver log
+              </a>
+            )}
           </div>
         </div>
       )}

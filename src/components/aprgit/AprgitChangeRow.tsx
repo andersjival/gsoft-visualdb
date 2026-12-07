@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { Eye, XCircle, UploadCloud, CornerDownRight, Trash2, Mail, Clock, ChevronDown } from "lucide-react";
+import { Bot, Eye, XCircle, UploadCloud, CornerDownRight, Trash2, Mail, Clock, ChevronDown } from "lucide-react";
 import { AprgitChangeItem, AprgitChangeStatus } from "../../types/aprgit";
 import { AprgitApproveButton } from "./AprgitApproveButton";
 
@@ -58,8 +58,10 @@ export const AprgitChangeRow: React.FC<AprgitChangeRowProps> = ({
             #{requestNumber}
           </span>
           <span className="inline-flex items-center gap-1 text-[10px] font-medium text-amber-300">
-            <Mail className="w-2.5 h-2.5 shrink-0" />
-            <span>{authorLabel}</span>
+            {item.agentName ? <Bot className="w-3 h-3 text-cyan-300 shrink-0" /> : <Mail className="w-2.5 h-2.5 shrink-0" />}
+            <span className={item.agentName ? "text-cyan-300 font-semibold" : ""}>
+              {item.agentName ? `Agente IA · ${item.agentName}` : authorLabel}
+            </span>
           </span>
           {computerTime && (
             <span className="inline-flex items-center gap-1 text-[11px] font-mono text-neutral-400">
@@ -104,6 +106,11 @@ export const AprgitChangeRow: React.FC<AprgitChangeRowProps> = ({
           {item.commitSha && (
             <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-[#222] text-neutral-400 border border-[#303030]" title="Commit registrado del cambio">
               {item.commitSha.slice(0, 8)}
+            </span>
+          )}
+          {item.deployTarget && (
+            <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-cyan-950/60 text-cyan-300 border border-cyan-700/50" title="Entorno destino de producción">
+              → {item.deployTarget}
             </span>
           )}
           {item.uploadedCommitSha && item.uploadedCommitSha.slice(0, 8) !== item.commitSha?.slice(0, 8) && (

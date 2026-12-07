@@ -1,4 +1,5 @@
 export type AprgitChangeStatus = "pending" | "reviewed" | "approved" | "rejected" | "uploaded";
+export type AprgitDeployTarget = "vr2" | "v2" | "r2";
 
 export interface AprgitProdTarget {
   label: string;
@@ -22,6 +23,8 @@ export interface AprgitChangeItem {
   description?: string;
   branch: string;
   commitSha?: string;
+  deployTarget?: AprgitDeployTarget;
+  agentName?: string;
   status: AprgitChangeStatus;
   rejectionComment?: string;
   createdAt: string;

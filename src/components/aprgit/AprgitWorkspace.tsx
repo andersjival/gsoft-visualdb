@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from "react";
-import { AlertCircle, CheckCircle2, RefreshCw } from "lucide-react";
+import { AlertCircle, CheckCircle2 } from "lucide-react";
 import { useAprgit } from "../../hooks/useAprgit";
 import {
   getDefaultVisualAccountEmail,
@@ -11,6 +11,7 @@ import {
 } from "../../services/auth";
 import { AprgitChangeItem, AprgitProjectSummary } from "../../types/aprgit";
 import { AprgitHeader } from "./AprgitHeader";
+import { AprgitDeployStatusBanner } from "./AprgitDeployStatusBanner";
 import { AprgitProjectSelector } from "./AprgitProjectSelector";
 import { AprgitProjectView } from "./AprgitProjectView";
 import { AprgitRejectModal } from "./modals/AprgitRejectModal";
@@ -81,20 +82,13 @@ export const AprgitWorkspace: React.FC<AprgitWorkspaceProps> = ({
         </div>
       )}
 
-      {a.selectedProject && (a.deployRun?.status === "queued" || a.deployRun?.status === "in_progress") && (
-        <div className="max-w-5xl mx-auto w-full px-4 sm:px-6 pt-3">
-          <div className="px-3.5 py-2 rounded-xl bg-sky-950/50 border border-sky-500/40 text-xs text-sky-100 flex items-center justify-between gap-2">
-            <span className="flex items-center gap-2">
-              <RefreshCw className="w-3.5 h-3.5 text-sky-400 animate-spin" />
-              <span>{a.deployRun.status === "queued" ? "GitHub Actions en cola..." : `GitHub Actions desplegando corrida #${a.deployRun.runNumber || ""} en vivo...`}</span>
-            </span>
-            {a.deployRun.htmlUrl && (
-              <a href={a.deployRun.htmlUrl} target="_blank" rel="noopener noreferrer" className="text-sky-300 hover:text-white underline font-medium">
-                Ver log
-              </a>
-            )}
-          </div>
-        </div>
+      {a.selectedProject && (
+        <AprgitDeployStatusBanner
+          deployRun={a.deployRun}
+          hasApprovedChanges={a.changes.some((c) => c.status === "approved")}
+          loading={a.loading}
+          onRetryDeploy={a.handleTriggerDeploy}
+        />
       )}
 
       {a.error && (

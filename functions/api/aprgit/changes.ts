@@ -14,13 +14,15 @@ import {
   resolveAprgitActorName,
   updateAprgitChangeStatusD1,
   AprgitChangeItem,
-  AprgitChangeStatus
+  AprgitChangeStatus,
+  AprgitDeployTarget
 } from "../_aprgitStore";
 import { triggerGithubDeployForProject } from "../_aprgitDeploy";
 
 export const onRequestOptions = async () => new Response(null, { status: 204, headers: aprgitCorsHeaders() });
 
 const VALID_STATUSES: AprgitChangeStatus[] = ["pending", "reviewed", "approved", "rejected", "uploaded"];
+const VALID_TARGETS: AprgitDeployTarget[] = ["vr2", "v2", "r2"];
 
 export const onRequestGet = async (context: any) => {
   if (!(await authorizeAprgit(context))) return aprgitJson({ success: false, error: "No autorizado" }, 401);
@@ -80,6 +82,20 @@ export const onRequestPost = async (context: any) => {
     const title = String(body.title || "").trim();
     if (!title) return aprgitJson({ success: false, error: "El nombre/título del cambio es requerido" }, 400);
 
+    const rawTarget = String(body.deployTarget || "").trim().toLowerCase() as AprgitDeployTarget;
+    const deployTarget = VALID_TARGETS.includes(rawTarget) ? rawTarget : undefined;
+    const rawAgentName = String(body.agentName || "").trim();
+    const autoApprove = body.autoApprove === true || body.status === "approved";
+    const resolvedAgentName = rawAgentName || (autoApprove ? "Agente IA" : undefined);
+    const initialStatus: AprgitChangeStatus = autoApprove
+      ? "approved"
+      : VALID_STATUSES.includes(body.status)
+        ? body.status
+        : "pending";
+    const agentSlug = resolvedAgentName
+      ? `agent:${resolvedAgentName.toLowerCase().replace(/[^a-z0-9._-]+/g, "-").replace(/^-|-$/g, "") || "ia"}`
+      : undefined;
+
     const now = new Date().toISOString();
     const newItem: AprgitChangeItem = {
       id: `chg_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
@@ -89,15 +105,30 @@ export const onRequestPost = async (context: any) => {
       description: body.description ? String(body.description).trim() : undefined,
       branch: String(body.branch || "pw").trim(),
       commitSha: body.commitSha ? String(body.commitSha).trim() : undefined,
-      status: VALID_STATUSES.includes(body.status) ? body.status : "pending",
-      authorEmail: actorEmail,
+      ...(deployTarget ? { deployTarget } : {}),
+      ...(resolvedAgentName ? { agentName: resolvedAgentName } : {}),
+      status: initialStatus,
+      authorEmail: actorEmail || agentSlug,
       clientTimestamp,
+      ...(autoApprove
+        ? {
+            approvedAt: now,
+            approvedBy: agentSlug || actorEmail || "agent:ia",
+            approvedByName: resolvedAgentName ? `Agente IA (${resolvedAgentName})` : "Agente IA",
+            approvedClientTimestamp: clientTimestamp,
+            lastActionBy: agentSlug || actorEmail || "agent:ia",
+            lastActionClientTimestamp: clientTimestamp
+          }
+        : {}),
       createdAt: now,
       updatedAt: now
     };
     await insertAprgitChange(newItem, context.env);
     const next = await getAprgitChanges(projectId, context.env);
-    return aprgitJson({ success: true, change: newItem, changes: next });
+    const deploy = autoApprove
+      ? await triggerGithubDeployForProject(projectId, context.env).catch((e: any) => ({ triggered: false, reason: e.message }))
+      : undefined;
+    return aprgitJson({ success: true, change: newItem, changes: next, ...(deploy ? { deploy } : {}) });
   } catch (err: any) {
     return aprgitJson({ success: false, error: err.message }, 500);
   }

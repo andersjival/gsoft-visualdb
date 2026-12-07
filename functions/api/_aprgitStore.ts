@@ -5,6 +5,7 @@ import { getCustomAccounts, VISUALDB_KV_NAMESPACE_ID, getVisualProjects, saveVis
 export const APRGIT_D1_DATABASE_ID = "6470d0e1-c476-41bd-aff5-5763bddd10a0";
 
 export type AprgitChangeStatus = "pending" | "reviewed" | "approved" | "rejected" | "uploaded";
+export type AprgitDeployTarget = "vr2" | "v2" | "r2";
 
 export interface AprgitProdTarget {
   label: string;
@@ -28,6 +29,8 @@ export interface AprgitChangeItem {
   description?: string;
   branch: string;
   commitSha?: string;
+  deployTarget?: AprgitDeployTarget;
+  agentName?: string;
   status: AprgitChangeStatus;
   rejectionComment?: string;
   createdAt: string;
@@ -105,6 +108,8 @@ async function ensureSchema(env?: Record<string, any>): Promise<void> {
       description TEXT,
       branch TEXT NOT NULL,
       commit_sha TEXT,
+      deploy_target TEXT,
+      agent_name TEXT,
       status TEXT NOT NULL,
       rejection_comment TEXT,
       created_at TEXT NOT NULL,
@@ -140,7 +145,9 @@ async function ensureSchema(env?: Record<string, any>): Promise<void> {
     "last_action_client_timestamp TEXT",
     "approved_by TEXT",
     "approved_by_name TEXT",
-    "approved_client_timestamp TEXT"
+    "approved_client_timestamp TEXT",
+    "deploy_target TEXT",
+    "agent_name TEXT"
   ]) {
     await runD1Sql(APRGIT_D1_DATABASE_ID, `ALTER TABLE aprgit_changes ADD COLUMN ${col}`, [], env, "george").catch(() => {});
   }
@@ -175,6 +182,8 @@ function rowToChange(r: any): AprgitChangeItem {
     ...(r.description ? { description: r.description } : {}),
     branch: r.branch || "pw",
     ...(r.commit_sha ? { commitSha: r.commit_sha } : {}),
+    ...(r.deploy_target ? { deployTarget: r.deploy_target as AprgitDeployTarget } : {}),
+    ...(r.agent_name ? { agentName: r.agent_name } : {}),
     status: r.status as AprgitChangeStatus,
     ...(r.rejection_comment ? { rejectionComment: r.rejection_comment } : {}),
     createdAt: r.created_at,
@@ -399,10 +408,10 @@ export async function insertAprgitChange(item: AprgitChangeItem, env?: Record<st
   await runD1Sql(
     APRGIT_D1_DATABASE_ID,
     `INSERT OR IGNORE INTO aprgit_changes (
-      id, project_id, parent_change_id, title, description, branch, commit_sha, status,
+      id, project_id, parent_change_id, title, description, branch, commit_sha, deploy_target, agent_name, status,
       rejection_comment, created_at, updated_at, author_email, client_timestamp,
       last_action_by, last_action_client_timestamp, reviewed_at, approved_at, approved_by, approved_by_name, approved_client_timestamp, rejected_at, uploaded_at, uploaded_commit_sha
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       item.id,
       item.projectId,
@@ -411,6 +420,8 @@ export async function insertAprgitChange(item: AprgitChangeItem, env?: Record<st
       item.description ?? null,
       item.branch || "pw",
       item.commitSha ?? null,
+      item.deployTarget ?? null,
+      item.agentName ?? null,
       item.status,
       item.rejectionComment ?? null,
       item.createdAt,

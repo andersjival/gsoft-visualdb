@@ -294,6 +294,7 @@ export function useAprgit() {
         url: deploy.actionsUrl,
         sticky: true
       });
+      void fetchAprgitDeployRun(selectedProjectId).then((r) => r && setDeployRun(r)).catch(() => {});
     } catch (err: any) {
       setError(err.message || "Error iniciando deploy en GitHub");
     } finally {

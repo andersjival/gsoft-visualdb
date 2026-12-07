@@ -14,6 +14,7 @@ export interface AprgitWorkflowRunStatus {
   htmlUrl?: string;
   runNumber?: number;
   updatedAt?: string;
+  failedStep?: string;
 }
 
 const ghHeaders = (githubToken: string) => ({
@@ -49,12 +50,34 @@ export async function fetchLatestWorkflowRun(
   const data: any = await res.json().catch(() => ({}));
   const run = data?.workflow_runs?.[0];
   if (!run) return null;
+  const conclusion = run.conclusion ? String(run.conclusion) : null;
+  let failedStep: string | undefined;
+  if (run.status === "completed" && conclusion && conclusion !== "success" && run.id) {
+    const jobsRes = await fetch(
+      `https://api.github.com/repos/${repo}/actions/runs/${run.id}/jobs?per_page=5`,
+      { headers: ghHeaders(githubToken) }
+    ).catch(() => null);
+    if (jobsRes?.ok) {
+      const jobsData: any = await jobsRes.json().catch(() => ({}));
+      const jobs = Array.isArray(jobsData?.jobs) ? jobsData.jobs : [];
+      for (const job of jobs) {
+        const badStep = Array.isArray(job?.steps)
+          ? job.steps.find((s: any) => s?.conclusion === "failure")
+          : null;
+        if (badStep?.name) {
+          failedStep = String(badStep.name);
+          break;
+        }
+      }
+    }
+  }
   return {
     status: String(run.status || ""),
-    conclusion: run.conclusion ? String(run.conclusion) : null,
+    conclusion,
     htmlUrl: run.html_url ? String(run.html_url) : undefined,
     runNumber: Number(run.run_number || 0) || undefined,
-    updatedAt: run.updated_at ? String(run.updated_at) : undefined
+    updatedAt: run.updated_at ? String(run.updated_at) : undefined,
+    ...(failedStep ? { failedStep } : {})
   };
 }
 

@@ -22,6 +22,7 @@ export interface AprgitWorkflowRunInfo {
   htmlUrl?: string;
   runNumber?: number;
   updatedAt?: string;
+  failedStep?: string;
 }
 
 export function getLocalClientTimestamp(): string {

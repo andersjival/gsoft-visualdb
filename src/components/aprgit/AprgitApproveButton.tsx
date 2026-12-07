@@ -1,5 +1,5 @@
 import React from "react";
-import { Check, User, Mail, Clock } from "lucide-react";
+import { Bot, Check, User, Mail, Clock } from "lucide-react";
 import { AprgitChangeItem } from "../../types/aprgit";
 import { resolveUserDisplayName } from "../../services/auth";
 
@@ -24,7 +24,10 @@ export const AprgitApproveButton: React.FC<AprgitApproveButtonProps> = ({ item, 
     (item.status === "uploaded" && Boolean(item.approvedAt || item.approvedBy));
 
   const approverEmail = item.approvedBy || (isApproved ? item.lastActionBy : undefined) || "";
-  const approverName = item.approvedByName || (approverEmail ? resolveUserDisplayName(approverEmail) : "");
+  const isAgentApproval = Boolean(item.agentName) || approverEmail.startsWith("agent:");
+  const approverName =
+    item.approvedByName ||
+    (item.agentName ? `Agente IA (${item.agentName})` : approverEmail ? resolveUserDisplayName(approverEmail) : "");
   const approvedTime = item.approvedClientTimestamp || formatApprovedTime(item.approvedAt);
 
   return (
@@ -39,8 +42,14 @@ export const AprgitApproveButton: React.FC<AprgitApproveButtonProps> = ({ item, 
             : "bg-[#202020] hover:bg-[#282828] text-neutral-300 border-[#2f2f2f]"
         }`}
       >
-        <Check className={`w-3 h-3 ${isApproved ? "text-emerald-400 stroke-[2.5]" : ""}`} />
-        <span className={isApproved ? "text-emerald-400" : ""}>Aprobado</span>
+        {isApproved && isAgentApproval ? (
+          <Bot className="w-3 h-3 text-cyan-300 stroke-[2.2]" />
+        ) : (
+          <Check className={`w-3 h-3 ${isApproved ? "text-emerald-400 stroke-[2.5]" : ""}`} />
+        )}
+        <span className={isApproved ? "text-emerald-400" : ""}>
+          {isApproved && isAgentApproval ? "Aprobado · IA" : "Aprobado"}
+        </span>
       </button>
 
       {isApproved && (
@@ -49,12 +58,12 @@ export const AprgitApproveButton: React.FC<AprgitApproveButtonProps> = ({ item, 
           className="pointer-events-none opacity-0 invisible group-hover/approve:opacity-100 group-hover/approve:visible group-focus-within/approve:opacity-100 group-focus-within/approve:visible transition-all duration-150 absolute top-full right-0 mt-1.5 z-40 w-max min-w-[215px] max-w-[295px] p-2.5 rounded-xl bg-[#111815] border border-emerald-500/50 shadow-2xl text-left space-y-1"
         >
           <div className="flex items-center gap-1.5 text-[11px] font-bold text-emerald-400">
-            <Check className="w-3 h-3 stroke-[2.5] shrink-0" />
-            <span>Aprobado por</span>
+            {isAgentApproval ? <Bot className="w-3 h-3 text-cyan-300 shrink-0" /> : <Check className="w-3 h-3 stroke-[2.5] shrink-0" />}
+            <span>{isAgentApproval ? "Auto-aprobado por agente" : "Aprobado por"}</span>
           </div>
           {approverName && (
             <div className="flex items-center gap-1.5 text-xs font-semibold text-white">
-              <User className="w-3 h-3 text-emerald-300 shrink-0" />
+              {isAgentApproval ? <Bot className="w-3 h-3 text-cyan-300 shrink-0" /> : <User className="w-3 h-3 text-emerald-300 shrink-0" />}
               <span className="truncate">{approverName}</span>
             </div>
           )}

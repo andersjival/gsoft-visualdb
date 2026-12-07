@@ -149,7 +149,15 @@ export async function cfFetchWithCreds(
     body: body ? JSON.stringify(body) : undefined
   });
 
-  return await response.json() as any;
+  const text = await response.text();
+  try {
+    return JSON.parse(text) as any;
+  } catch {
+    return {
+      success: false,
+      errors: [{ code: response.status, message: `HTTP ${response.status}: ${text.slice(0, 180) || "Respuesta no JSON"}` }]
+    };
+  }
 }
 
 export async function cfFetch(
@@ -176,6 +184,8 @@ export async function cfGraphql(query: string, env?: Record<string, any>, accoun
   return await response.json() as any;
 }
 
+const TRANSIENT_D1_ERROR_RE = /internal error|reference\s*=|temporarily unavailable|too many requests|timed out|overloaded|HTTP 5\d\d|HTTP 429|fetch failed/i;
+
 export async function runD1Sql(
   databaseId: string,
   sql: string,
@@ -184,15 +194,35 @@ export async function runD1Sql(
   accountKey?: string
 ) {
   const payload = { sql, params };
-  const res = await cfFetch(`/d1/database/${databaseId}/query`, "POST", payload, env, accountKey);
-  if (!res.success) {
-    const errorMsg = res.errors?.map((e: any) => e.message).join(", ") || "D1 Query Error";
-    throw new Error(errorMsg);
+  const delays = [150, 400];
+  let lastError: Error | null = null;
+
+  for (let attempt = 0; attempt <= delays.length; attempt++) {
+    try {
+      const res = await cfFetch(`/d1/database/${databaseId}/query`, "POST", payload, env, accountKey);
+      if (res?.success) {
+        const first = res.result?.[0] || { results: [], meta: {} };
+        return {
+          results: first.results || [],
+          meta: first.meta || {},
+          success: true
+        };
+      }
+      const errorMsg = res?.errors?.map((e: any) => e.message).join(", ") || "D1 Query Error";
+      lastError = new Error(errorMsg);
+      if (attempt < delays.length && TRANSIENT_D1_ERROR_RE.test(errorMsg)) {
+        await new Promise((r) => setTimeout(r, delays[attempt]));
+        continue;
+      }
+      throw lastError;
+    } catch (err: any) {
+      lastError = err instanceof Error ? err : new Error(String(err?.message || err));
+      if (attempt < delays.length && TRANSIENT_D1_ERROR_RE.test(lastError.message)) {
+        await new Promise((r) => setTimeout(r, delays[attempt]));
+        continue;
+      }
+      throw lastError;
+    }
   }
-  const first = res.result?.[0] || { results: [], meta: {} };
-  return {
-    results: first.results || [],
-    meta: first.meta || {},
-    success: true
-  };
+  throw lastError || new Error("D1 Query Error");
 }

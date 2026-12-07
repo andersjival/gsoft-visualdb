@@ -70,88 +70,116 @@ async function kvGetLegacy<T>(key: string, fallback: T, env?: Record<string, any
   try { return JSON.parse(text) as T; } catch { return fallback; }
 }
 
+const EXPECTED_CHANGE_COLUMNS: Array<[string, string]> = [
+  ["author_email", "TEXT"],
+  ["client_timestamp", "TEXT"],
+  ["last_action_by", "TEXT"],
+  ["last_action_client_timestamp", "TEXT"],
+  ["approved_by", "TEXT"],
+  ["approved_by_name", "TEXT"],
+  ["approved_client_timestamp", "TEXT"],
+  ["deploy_target", "TEXT"],
+  ["agent_name", "TEXT"]
+];
+
 let schemaReady = false;
+let schemaPromise: Promise<void> | null = null;
+const migratedProjects = new Set<string>();
+
 async function ensureSchema(env?: Record<string, any>): Promise<void> {
   if (schemaReady) return;
-  await runD1Sql(
-    APRGIT_D1_DATABASE_ID,
-    `CREATE TABLE IF NOT EXISTS aprgit_settings (
-      key TEXT PRIMARY KEY,
-      value TEXT NOT NULL,
-      updated_at TEXT NOT NULL
-    )`,
-    [],
-    env,
-    "george"
-  );
-  await runD1Sql(
-    APRGIT_D1_DATABASE_ID,
-    `CREATE TABLE IF NOT EXISTS aprgit_projects_meta (
-      project_id TEXT PRIMARY KEY,
-      preview_branch TEXT NOT NULL,
-      preview_url TEXT NOT NULL,
-      prod_targets TEXT NOT NULL,
-      github_repo TEXT,
-      updated_at TEXT NOT NULL
-    )`,
-    [],
-    env,
-    "george"
-  );
-  await runD1Sql(
-    APRGIT_D1_DATABASE_ID,
-    `CREATE TABLE IF NOT EXISTS aprgit_changes (
-      id TEXT PRIMARY KEY,
-      project_id TEXT NOT NULL,
-      parent_change_id TEXT,
-      title TEXT NOT NULL,
-      description TEXT,
-      branch TEXT NOT NULL,
-      commit_sha TEXT,
-      deploy_target TEXT,
-      agent_name TEXT,
-      status TEXT NOT NULL,
-      rejection_comment TEXT,
-      created_at TEXT NOT NULL,
-      updated_at TEXT NOT NULL,
-      author_email TEXT,
-      client_timestamp TEXT,
-      last_action_by TEXT,
-      last_action_client_timestamp TEXT,
-      reviewed_at TEXT,
-      approved_at TEXT,
-      approved_by TEXT,
-      approved_by_name TEXT,
-      approved_client_timestamp TEXT,
-      rejected_at TEXT,
-      uploaded_at TEXT,
-      uploaded_commit_sha TEXT
-    )`,
-    [],
-    env,
-    "george"
-  );
-  await runD1Sql(
-    APRGIT_D1_DATABASE_ID,
-    `CREATE INDEX IF NOT EXISTS idx_aprgit_changes_project ON aprgit_changes(project_id, created_at)`,
-    [],
-    env,
-    "george"
-  );
-  for (const col of [
-    "author_email TEXT",
-    "client_timestamp TEXT",
-    "last_action_by TEXT",
-    "last_action_client_timestamp TEXT",
-    "approved_by TEXT",
-    "approved_by_name TEXT",
-    "approved_client_timestamp TEXT",
-    "deploy_target TEXT",
-    "agent_name TEXT"
-  ]) {
-    await runD1Sql(APRGIT_D1_DATABASE_ID, `ALTER TABLE aprgit_changes ADD COLUMN ${col}`, [], env, "george").catch(() => {});
-  }
-  schemaReady = true;
+  if (schemaPromise) return schemaPromise;
+
+  schemaPromise = (async () => {
+    const existing = await runD1Sql(
+      APRGIT_D1_DATABASE_ID,
+      `SELECT name FROM pragma_table_info('aprgit_changes')`,
+      [],
+      env,
+      "george"
+    ).catch(() => ({ results: [] as any[] }));
+    const existingCols = new Set((existing.results || []).map((r: any) => String(r.name)));
+
+    if (existingCols.size > 0) {
+      const missing = EXPECTED_CHANGE_COLUMNS.filter(([name]) => !existingCols.has(name));
+      for (const [name, type] of missing) {
+        await runD1Sql(APRGIT_D1_DATABASE_ID, `ALTER TABLE aprgit_changes ADD COLUMN ${name} ${type}`, [], env, "george").catch(() => {});
+      }
+      schemaReady = true;
+      return;
+    }
+
+    await runD1Sql(
+      APRGIT_D1_DATABASE_ID,
+      `CREATE TABLE IF NOT EXISTS aprgit_settings (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      )`,
+      [],
+      env,
+      "george"
+    );
+    await runD1Sql(
+      APRGIT_D1_DATABASE_ID,
+      `CREATE TABLE IF NOT EXISTS aprgit_projects_meta (
+        project_id TEXT PRIMARY KEY,
+        preview_branch TEXT NOT NULL,
+        preview_url TEXT NOT NULL,
+        prod_targets TEXT NOT NULL,
+        github_repo TEXT,
+        updated_at TEXT NOT NULL
+      )`,
+      [],
+      env,
+      "george"
+    );
+    await runD1Sql(
+      APRGIT_D1_DATABASE_ID,
+      `CREATE TABLE IF NOT EXISTS aprgit_changes (
+        id TEXT PRIMARY KEY,
+        project_id TEXT NOT NULL,
+        parent_change_id TEXT,
+        title TEXT NOT NULL,
+        description TEXT,
+        branch TEXT NOT NULL,
+        commit_sha TEXT,
+        deploy_target TEXT,
+        agent_name TEXT,
+        status TEXT NOT NULL,
+        rejection_comment TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        author_email TEXT,
+        client_timestamp TEXT,
+        last_action_by TEXT,
+        last_action_client_timestamp TEXT,
+        reviewed_at TEXT,
+        approved_at TEXT,
+        approved_by TEXT,
+        approved_by_name TEXT,
+        approved_client_timestamp TEXT,
+        rejected_at TEXT,
+        uploaded_at TEXT,
+        uploaded_commit_sha TEXT
+      )`,
+      [],
+      env,
+      "george"
+    );
+    await runD1Sql(
+      APRGIT_D1_DATABASE_ID,
+      `CREATE INDEX IF NOT EXISTS idx_aprgit_changes_project ON aprgit_changes(project_id, created_at)`,
+      [],
+      env,
+      "george"
+    );
+    schemaReady = true;
+  })().finally(() => {
+    schemaPromise = null;
+  });
+
+  return schemaPromise;
 }
 
 async function getSetting(key: string, env?: Record<string, any>): Promise<string | null> {
@@ -380,13 +408,18 @@ export async function upsertAprgitProjectMeta(cfg: AprgitProjectConfig, env?: Re
 }
 
 async function migrateProjectChangesIfNeeded(projectId: string, env?: Record<string, any>): Promise<void> {
+  if (migratedProjects.has(projectId)) return;
   const flagKey = `migrated:changes:${projectId}`;
-  if (await getSetting(flagKey, env)) return;
+  if (await getSetting(flagKey, env)) {
+    migratedProjects.add(projectId);
+    return;
+  }
   const legacy = await kvGetLegacy<AprgitChangeItem[]>(`aprgit:changes:${projectId}`, [], env);
   for (const it of legacy) {
     await insertAprgitChange({ ...it, projectId }, env);
   }
   await setSetting(flagKey, "1", env);
+  migratedProjects.add(projectId);
 }
 
 export async function getAprgitChanges(projectId: string, env?: Record<string, any>): Promise<AprgitChangeItem[]> {
@@ -585,9 +618,7 @@ export async function getAllAprgitStatusCounts(
   env?: Record<string, any>
 ): Promise<Record<string, { pending: number; reviewed: number; approved: number; rejected: number; uploaded: number; total: number }>> {
   await ensureSchema(env);
-  for (const pid of projectIds) {
-    await migrateProjectChangesIfNeeded(pid, env);
-  }
+  await Promise.all(projectIds.map((pid) => migrateProjectChangesIfNeeded(pid, env)));
   const res = await runD1Sql(
     APRGIT_D1_DATABASE_ID,
     `SELECT project_id, status, COUNT(*) as cnt FROM aprgit_changes GROUP BY project_id, status`,

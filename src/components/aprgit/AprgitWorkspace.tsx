@@ -85,7 +85,8 @@ export const AprgitWorkspace: React.FC<AprgitWorkspaceProps> = ({
       {a.selectedProject && (
         <AprgitDeployStatusBanner
           deployRun={a.deployRun}
-          hasApprovedChanges={a.changes.some((c) => c.status === "approved")}
+          approvedCount={a.changes.filter((c) => c.status === "approved").length}
+          stalledWithApproved={a.stalledWithApproved}
           loading={a.loading}
           onRetryDeploy={a.handleTriggerDeploy}
         />
@@ -110,6 +111,7 @@ export const AprgitWorkspace: React.FC<AprgitWorkspaceProps> = ({
             fallbackEmail={activeEmail}
             loading={a.loading}
             busyId={a.busyId}
+            deployActive={a.deployActive}
             onBack={a.closeProject}
             onRefresh={a.refreshActiveProject}
             onOpenConfig={() => setProjectModal({ open: true, editing: a.selectedProject })}

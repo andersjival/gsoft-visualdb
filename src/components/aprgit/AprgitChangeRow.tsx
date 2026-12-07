@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { Bot, Eye, XCircle, UploadCloud, CornerDownRight, Trash2, Mail, Clock, ChevronDown } from "lucide-react";
+import { Bot, Eye, XCircle, UploadCloud, CornerDownRight, Trash2, Mail, Clock, ChevronDown, RefreshCw } from "lucide-react";
 import { AprgitChangeItem, AprgitChangeStatus } from "../../types/aprgit";
 import { AprgitApproveButton } from "./AprgitApproveButton";
 
@@ -9,6 +9,7 @@ interface AprgitChangeRowProps {
   requestNumber: number;
   isChild?: boolean;
   busy: boolean;
+  deployActive?: boolean;
   onSetStatus: (status: AprgitChangeStatus) => void;
   onRequestReject: () => void;
   onDelete: () => void;
@@ -24,15 +25,11 @@ const STATUS_BADGE: Record<AprgitChangeStatus, { label: string; cls: string }> =
 
 function formatFallbackTime(iso?: string) {
   if (!iso) return "";
-  try {
-    return new Date(iso).toLocaleString();
-  } catch {
-    return iso;
-  }
+  try { return new Date(iso).toLocaleString(); } catch { return iso; }
 }
 
 export const AprgitChangeRow: React.FC<AprgitChangeRowProps> = ({
-  item, fallbackEmail, requestNumber, isChild = false, busy, onSetStatus, onRequestReject, onDelete
+  item, fallbackEmail, requestNumber, isChild = false, busy, deployActive = false, onSetStatus, onRequestReject, onDelete
 }) => {
   const [descOpen, setDescOpen] = useState(false);
   const badge = STATUS_BADGE[item.status] || STATUS_BADGE.pending;
@@ -102,6 +99,9 @@ export const AprgitChangeRow: React.FC<AprgitChangeRowProps> = ({
             </span>
           )}
           <span className={`px-2 py-0.5 rounded-md text-[10px] font-bold border ${badge.cls}`}>{badge.label}</span>
+          {deployActive && item.status === "approved" && (
+            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-sky-950/70 text-sky-300 border border-sky-500/40"><RefreshCw className="w-2.5 h-2.5 animate-spin" />Subiendo (Git)...</span>
+          )}
           <span className="font-semibold text-sm text-white break-words group-hover:text-sky-200 transition-colors">{item.title}</span>
           {item.commitSha && (
             <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-[#222] text-neutral-400 border border-[#303030]" title="Commit registrado del cambio">

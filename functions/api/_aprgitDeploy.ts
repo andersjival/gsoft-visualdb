@@ -9,10 +9,12 @@ export interface AprgitDeployTriggerResult {
 }
 
 export interface AprgitWorkflowRunStatus {
+  id?: number;
   status: string;
   conclusion: string | null;
   htmlUrl?: string;
   runNumber?: number;
+  createdAt?: string;
   updatedAt?: string;
   failedStep?: string;
 }
@@ -20,6 +22,8 @@ export interface AprgitWorkflowRunStatus {
 const ghHeaders = (githubToken: string) => ({
   Authorization: `Bearer ${githubToken}`,
   Accept: "application/vnd.github+json",
+  "X-GitHub-Api-Version": "2022-11-28",
+  "Cache-Control": "no-cache, no-store",
   "User-Agent": "gsoft-aprgit",
   "Content-Type": "application/json"
 });
@@ -43,12 +47,15 @@ export async function fetchLatestWorkflowRun(
   const repo = await resolveProjectGithubRepo(projectId, env);
   if (!githubToken || !repo || !repo.includes("/")) return null;
   const res = await fetch(
-    `https://api.github.com/repos/${repo}/actions/workflows/aprgit-deploy.yml/runs?per_page=1`,
+    `https://api.github.com/repos/${repo}/actions/workflows/aprgit-deploy.yml/runs?per_page=3`,
     { headers: ghHeaders(githubToken) }
   ).catch(() => null);
   if (!res || !res.ok) return null;
   const data: any = await res.json().catch(() => ({}));
-  const run = data?.workflow_runs?.[0];
+  const runs = Array.isArray(data?.workflow_runs) ? data.workflow_runs : [];
+  const run =
+    runs.find((r: any) => ["queued", "in_progress", "waiting", "pending"].includes(String(r?.status || ""))) ||
+    runs[0];
   if (!run) return null;
   const conclusion = run.conclusion ? String(run.conclusion) : null;
   let failedStep: string | undefined;
@@ -72,10 +79,12 @@ export async function fetchLatestWorkflowRun(
     }
   }
   return {
+    id: Number(run.id || 0) || undefined,
     status: String(run.status || ""),
     conclusion,
     htmlUrl: run.html_url ? String(run.html_url) : undefined,
     runNumber: Number(run.run_number || 0) || undefined,
+    createdAt: run.created_at ? String(run.created_at) : undefined,
     updatedAt: run.updated_at ? String(run.updated_at) : undefined,
     ...(failedStep ? { failedStep } : {})
   };

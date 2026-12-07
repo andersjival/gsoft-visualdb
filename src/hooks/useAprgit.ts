@@ -13,8 +13,16 @@ import {
   triggerAprgitDeploy,
   fetchAprgitDeployRun,
   getLocalClientTimestamp,
+  AprgitDeployInfo,
   AprgitWorkflowRunInfo
 } from "../services/aprgitApi";
+import {
+  computeAprgitCounts,
+  hasNewlyUploadedChanges,
+  isAprgitRunActive,
+  isRunStalledWithApproved,
+  shouldKeepOptimisticRun
+} from "../utils/aprgitSyncHelpers";
 
 const STATUS_NOTICE: Record<AprgitChangeStatus, string> = {
   pending: "Cambio marcado como Pendiente.",
@@ -52,12 +60,26 @@ export function useAprgit() {
   const [notice, setNotice] = useState<AprgitNoticeState | null>(null);
   const [deployRun, setDeployRun] = useState<AprgitWorkflowRunInfo | null>(null);
   const prevChangesRef = useRef<AprgitChangeItem[]>([]);
+  const prevRunRef = useRef<AprgitWorkflowRunInfo | null>(null);
+  const mutationEpochRef = useRef(0);
+  const inFlightMutationsRef = useRef(0);
+  const quickSyncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const selectedProject = projects.find((p) => p.id === selectedProjectId) || null;
+  const deployActive = isAprgitRunActive(deployRun);
+  const stalledWithApproved = isRunStalledWithApproved(deployRun, changes);
 
   useEffect(() => {
     prevChangesRef.current = changes;
   }, [changes]);
+
+  useEffect(() => {
+    prevRunRef.current = deployRun;
+  }, [deployRun]);
+
+  useEffect(() => () => {
+    if (quickSyncTimerRef.current) clearTimeout(quickSyncTimerRef.current);
+  }, []);
 
   useEffect(() => {
     if (!notice || notice.sticky) return;
@@ -79,6 +101,7 @@ export function useAprgit() {
   }, []);
 
   const openProject = useCallback(async (projectId: string) => {
+    mutationEpochRef.current += 1;
     setSelectedProjectId(projectId);
     writeUrlProjectId(projectId);
     setLoading(true);
@@ -90,7 +113,8 @@ export function useAprgit() {
       ]);
       setChanges(res.changes);
       setDeployRun(run);
-      setProjects((prev) => prev.map((p) => (p.id === projectId ? { ...p, config: res.config } : p)));
+      const counts = computeAprgitCounts(res.changes);
+      setProjects((prev) => prev.map((p) => (p.id === projectId ? { ...p, config: res.config, counts } : p)));
     } catch (err: any) {
       setError(err.message || "Error al cargar cambios");
     } finally {
@@ -99,6 +123,7 @@ export function useAprgit() {
   }, []);
 
   const closeProject = useCallback(async () => {
+    mutationEpochRef.current += 1;
     setSelectedProjectId(null);
     setDeployRun(null);
     writeUrlProjectId(null);
@@ -106,34 +131,63 @@ export function useAprgit() {
   }, [loadProjects]);
 
   const syncSilent = useCallback(async () => {
+    if (inFlightMutationsRef.current > 0) return;
+    const startEpoch = mutationEpochRef.current;
     try {
       if (!selectedProjectId) {
         const list = await fetchAprgitProjects();
+        if (mutationEpochRef.current !== startEpoch || inFlightMutationsRef.current > 0) return;
         setProjects(list);
         return;
       }
-      const [res, run] = await Promise.all([
+      const [res, fetchedRun] = await Promise.all([
         fetchAprgitChanges(selectedProjectId),
         fetchAprgitDeployRun(selectedProjectId).catch(() => null)
       ]);
-      const hadApproved = prevChangesRef.current.some((c) => c.status === "approved");
-      const nowUploaded = hadApproved && res.changes.some((c) => c.status === "uploaded" && prevChangesRef.current.find((p) => p.id === c.id)?.status === "approved");
+      if (mutationEpochRef.current !== startEpoch || inFlightMutationsRef.current > 0) return;
+
+      const resolvedRun = shouldKeepOptimisticRun(prevRunRef.current, fetchedRun)
+        ? prevRunRef.current
+        : fetchedRun;
+      const nowUploaded = hasNewlyUploadedChanges(prevChangesRef.current, res.changes);
+      const justFinishedRun = isAprgitRunActive(prevRunRef.current) && resolvedRun?.status === "completed";
+      const stalled = isRunStalledWithApproved(resolvedRun, res.changes);
+
       setChanges(res.changes);
-      setDeployRun(run);
-      setProjects((prev) => prev.map((p) => (p.id === selectedProjectId ? { ...p, config: res.config } : p)));
+      setDeployRun(resolvedRun);
+      const counts = computeAprgitCounts(res.changes);
+      setProjects((prev) => prev.map((p) => (p.id === selectedProjectId ? { ...p, config: res.config, counts } : p)));
+
       if (nowUploaded) {
         setNotice({
           message: "¡Despliegue completado! Los cambios aprobados pasaron a Subido en vivo.",
-          url: run?.htmlUrl
+          url: resolvedRun?.htmlUrl
         });
+      } else if (justFinishedRun || stalled) {
+        setNotice((curr) => (curr?.sticky ? null : curr));
       }
     } catch { /* silent background sync */ }
   }, [selectedProjectId]);
 
-  const hasPendingDeploy = changes.some((c) => c.status === "approved") || deployRun?.status === "queued" || deployRun?.status === "in_progress";
+  const scheduleOptimisticDeployWatch = useCallback((deploy?: AprgitDeployInfo) => {
+    if (!deploy?.triggered) return;
+    setDeployRun((curr) =>
+      curr?.status === "in_progress"
+        ? curr
+        : { status: "queued", conclusion: null, htmlUrl: deploy.actionsUrl, createdAt: new Date().toISOString(), optimistic: true }
+    );
+    if (quickSyncTimerRef.current) clearTimeout(quickSyncTimerRef.current);
+    quickSyncTimerRef.current = setTimeout(() => {
+      void syncSilent();
+    }, 1500);
+  }, [syncSilent]);
+
+  const hasPendingDeploy =
+    changes.some((c) => c.status === "approved") || isAprgitRunActive(deployRun);
+  const hasAnyProjectApproved = projects.some((p) => p.counts.approved > 0);
 
   useEffect(() => {
-    const ms = selectedProjectId ? (hasPendingDeploy ? 2500 : 6000) : 6000;
+    const ms = selectedProjectId ? (hasPendingDeploy ? 1500 : 5000) : (hasAnyProjectApproved ? 2000 : 6000);
     const interval = setInterval(() => {
       if (typeof document === "undefined" || !document.hidden) void syncSilent();
     }, ms);
@@ -147,7 +201,7 @@ export function useAprgit() {
       window.removeEventListener("focus", onWake);
       document.removeEventListener("visibilitychange", onWake);
     };
-  }, [selectedProjectId, hasPendingDeploy, syncSilent]);
+  }, [selectedProjectId, hasPendingDeploy, hasAnyProjectApproved, syncSilent]);
 
   const refreshActiveProject = useCallback(async () => {
     if (!selectedProjectId) return loadProjects();
@@ -162,6 +216,8 @@ export function useAprgit() {
     const actorName = resolveUserDisplayName(actorEmail);
     const actorTs = getLocalClientTimestamp();
     const clearApproval = status === "pending" || status === "reviewed" || status === "rejected";
+    mutationEpochRef.current += 1;
+    inFlightMutationsRef.current += 1;
     // Actualización optimista instantánea en UI
     setChanges((curr) =>
       curr.map((c) =>
@@ -184,6 +240,7 @@ export function useAprgit() {
     setError(null);
     try {
       const res = await updateAprgitChangeStatus({ projectId: selectedProjectId, id, status, rejectionComment });
+      mutationEpochRef.current += 1;
       setChanges(res.changes);
       if (status === "approved" && res.deploy?.triggered) {
         setNotice({
@@ -193,7 +250,7 @@ export function useAprgit() {
           url: res.deploy.actionsUrl,
           sticky: true
         });
-        void fetchAprgitDeployRun(selectedProjectId).then((r) => r && setDeployRun(r)).catch(() => {});
+        scheduleOptimisticDeployWatch(res.deploy);
       } else if (status === "approved" && res.deploy && !res.deploy.triggered) {
         setNotice({
           message: `Aprobado y guardado (${res.deploy.reason || "sin deploy automático"}).`,
@@ -207,6 +264,7 @@ export function useAprgit() {
       setError(err.message || "No se pudo actualizar el cambio");
       throw err;
     } finally {
+      inFlightMutationsRef.current = Math.max(0, inFlightMutationsRef.current - 1);
       setBusyId(null);
     }
   };
@@ -219,15 +277,19 @@ export function useAprgit() {
     parentChangeId?: string | null;
   }) => {
     if (!selectedProjectId) return;
+    mutationEpochRef.current += 1;
+    inFlightMutationsRef.current += 1;
     setLoading(true);
     setError(null);
     try {
       const next = await createAprgitChange({ projectId: selectedProjectId, ...payload });
+      mutationEpochRef.current += 1;
       setChanges(next);
     } catch (err: any) {
       setError(err.message || "Error al crear cambio");
       throw err;
     } finally {
+      inFlightMutationsRef.current = Math.max(0, inFlightMutationsRef.current - 1);
       setLoading(false);
     }
   };
@@ -253,6 +315,8 @@ export function useAprgit() {
     const actorEmail = getStoredUserEmail() || getDefaultVisualAccountEmail();
     const actorName = resolveUserDisplayName(actorEmail);
     const actorTs = getLocalClientTimestamp();
+    mutationEpochRef.current += 1;
+    inFlightMutationsRef.current += 1;
     setChanges((curr) =>
       curr.map((c) =>
         c.status === "reviewed"
@@ -264,6 +328,7 @@ export function useAprgit() {
     setError(null);
     try {
       const res = await approveAllReviewedChanges(selectedProjectId);
+      mutationEpochRef.current += 1;
       setChanges(res.changes);
       if (res.deploy?.triggered) {
         setNotice({
@@ -271,7 +336,7 @@ export function useAprgit() {
           url: res.deploy.actionsUrl,
           sticky: true
         });
-        void fetchAprgitDeployRun(selectedProjectId).then((r) => r && setDeployRun(r)).catch(() => {});
+        scheduleOptimisticDeployWatch(res.deploy);
       } else {
         setNotice({ message: "Cambios revisados aprobados. En tu chat di «sube los aprobados de aprgit» para desplegar a producción.", sticky: true });
       }
@@ -279,6 +344,7 @@ export function useAprgit() {
       setChanges(prevSnapshot);
       setError(err.message || "Error aprobando revisados");
     } finally {
+      inFlightMutationsRef.current = Math.max(0, inFlightMutationsRef.current - 1);
       setLoading(false);
     }
   };
@@ -294,7 +360,7 @@ export function useAprgit() {
         url: deploy.actionsUrl,
         sticky: true
       });
-      void fetchAprgitDeployRun(selectedProjectId).then((r) => r && setDeployRun(r)).catch(() => {});
+      scheduleOptimisticDeployWatch(deploy);
     } catch (err: any) {
       setError(err.message || "Error iniciando deploy en GitHub");
     } finally {
@@ -305,17 +371,21 @@ export function useAprgit() {
   const handleMarkAllUploaded = async () => {
     if (!selectedProjectId) return;
     const prevSnapshot = prevChangesRef.current;
+    mutationEpochRef.current += 1;
+    inFlightMutationsRef.current += 1;
     setChanges((curr) => curr.map((c) => (c.status === "approved" ? { ...c, status: "uploaded", updatedAt: new Date().toISOString() } : c)));
     setLoading(true);
     setError(null);
     try {
       const next = await markApprovedChangesUploaded(selectedProjectId);
+      mutationEpochRef.current += 1;
       setChanges(next);
       setNotice({ message: "Cambios aprobados marcados como Subido." });
     } catch (err: any) {
       setChanges(prevSnapshot);
       setError(err.message || "Error marcando como subidos");
     } finally {
+      inFlightMutationsRef.current = Math.max(0, inFlightMutationsRef.current - 1);
       setLoading(false);
     }
   };
@@ -323,15 +393,19 @@ export function useAprgit() {
   const handleDeleteChange = async (id: string) => {
     if (!selectedProjectId) return;
     const prevSnapshot = prevChangesRef.current;
+    mutationEpochRef.current += 1;
+    inFlightMutationsRef.current += 1;
     setChanges((curr) => curr.filter((c) => c.id !== id));
     setBusyId(id);
     try {
       const next = await deleteAprgitChange(selectedProjectId, id);
+      mutationEpochRef.current += 1;
       setChanges(next);
     } catch (err: any) {
       setChanges(prevSnapshot);
       setError(err.message || "Error eliminando cambio");
     } finally {
+      inFlightMutationsRef.current = Math.max(0, inFlightMutationsRef.current - 1);
       setBusyId(null);
     }
   };
@@ -339,6 +413,7 @@ export function useAprgit() {
   return {
     projects, selectedProject, selectedProjectId, setSelectedProjectId,
     changes, loading, busyId, error, setError, notice, setNotice, deployRun,
+    deployActive, stalledWithApproved,
     loadProjects, openProject, closeProject, refreshActiveProject,
     handleSetStatus, handleAddChange, handleSaveProject,
     handleApproveAllReviewed, handleMarkAllUploaded, handleTriggerDeploy, handleDeleteChange

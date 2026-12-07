@@ -10,6 +10,7 @@ interface AprgitProjectViewProps {
   fallbackEmail: string;
   loading: boolean;
   busyId: string | null;
+  deployActive?: boolean;
   onBack: () => void;
   onRefresh: () => void;
   onOpenConfig: () => void;
@@ -24,7 +25,7 @@ interface AprgitProjectViewProps {
 }
 
 export const AprgitProjectView: React.FC<AprgitProjectViewProps> = ({
-  project, changes, fallbackEmail, loading, busyId, onBack, onRefresh, onOpenConfig, onOpenNewChange,
+  project, changes, fallbackEmail, loading, busyId, deployActive = false, onBack, onRefresh, onOpenConfig, onOpenNewChange,
   onOpenApiModal, onOpenBatchApprove, onTriggerDeploy, onMarkAllUploaded, onSetStatus, onRequestReject, onDeleteChange
 }) => {
   const [filter, setFilter] = useState<"all" | AprgitChangeStatus>("all");
@@ -168,9 +169,9 @@ export const AprgitProjectView: React.FC<AprgitProjectViewProps> = ({
             const children = childrenByParent.get(item.id) || [];
             return (
               <div key={item.id} className="space-y-1.5">
-                <AprgitChangeRow item={item} fallbackEmail={fallbackEmail} requestNumber={numberById.get(item.id) || 1} busy={busyId === item.id} onSetStatus={(s) => onSetStatus(item.id, s)} onRequestReject={() => onRequestReject(item)} onDelete={() => onDeleteChange(item.id)} />
+                <AprgitChangeRow item={item} fallbackEmail={fallbackEmail} requestNumber={numberById.get(item.id) || 1} busy={busyId === item.id} deployActive={deployActive} onSetStatus={(s) => onSetStatus(item.id, s)} onRequestReject={() => onRequestReject(item)} onDelete={() => onDeleteChange(item.id)} />
                 {children.map((child) => (
-                  <AprgitChangeRow key={child.id} item={child} fallbackEmail={fallbackEmail} requestNumber={numberById.get(child.id) || 1} isChild busy={busyId === child.id} onSetStatus={(s) => onSetStatus(child.id, s)} onRequestReject={() => onRequestReject(child)} onDelete={() => onDeleteChange(child.id)} />
+                  <AprgitChangeRow key={child.id} item={child} fallbackEmail={fallbackEmail} requestNumber={numberById.get(child.id) || 1} isChild busy={busyId === child.id} deployActive={deployActive} onSetStatus={(s) => onSetStatus(child.id, s)} onRequestReject={() => onRequestReject(child)} onDelete={() => onDeleteChange(child.id)} />
                 ))}
               </div>
             );

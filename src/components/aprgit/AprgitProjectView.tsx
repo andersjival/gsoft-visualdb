@@ -68,7 +68,11 @@ export const AprgitProjectView: React.FC<AprgitProjectViewProps> = ({
         rootList.push(item);
       }
     }
-    return { roots: rootList, childrenByParent: childMap };
+    for (const [pid, arr] of childMap.entries()) {
+      arr.reverse();
+      childMap.set(pid, arr);
+    }
+    return { roots: rootList.reverse(), childrenByParent: childMap };
   }, [changes, filter, userFilter]);
 
   const cleanHost = (url: string) => url.replace(/^https?:\/\//, "");

@@ -1,5 +1,6 @@
 import { useState, useCallback, useEffect, useRef } from "react";
 import { AprgitChangeItem, AprgitChangeStatus, AprgitProdTarget, AprgitProjectSummary } from "../types/aprgit";
+import { getDefaultVisualAccountEmail, getStoredUserEmail, resolveUserDisplayName } from "../services/auth";
 import {
   fetchAprgitProjects,
   fetchAprgitChanges,
@@ -11,6 +12,7 @@ import {
   deleteAprgitChange,
   triggerAprgitDeploy,
   fetchAprgitDeployRun,
+  getLocalClientTimestamp,
   AprgitWorkflowRunInfo
 } from "../services/aprgitApi";
 
@@ -155,11 +157,26 @@ export function useAprgit() {
   const handleSetStatus = async (id: string, status: AprgitChangeStatus, rejectionComment?: string) => {
     if (!selectedProjectId) return;
     const prevSnapshot = prevChangesRef.current;
+    const nowIso = new Date().toISOString();
+    const actorEmail = getStoredUserEmail() || getDefaultVisualAccountEmail();
+    const actorName = resolveUserDisplayName(actorEmail);
+    const actorTs = getLocalClientTimestamp();
+    const clearApproval = status === "pending" || status === "reviewed" || status === "rejected";
     // Actualización optimista instantánea en UI
     setChanges((curr) =>
       curr.map((c) =>
         c.id === id
-          ? { ...c, status, ...(status === "rejected" && rejectionComment ? { rejectionComment } : {}), updatedAt: new Date().toISOString() }
+          ? {
+              ...c,
+              status,
+              ...(status === "rejected" && rejectionComment ? { rejectionComment } : {}),
+              ...(status === "approved"
+                ? { approvedAt: nowIso, approvedBy: actorEmail, approvedByName: actorName, approvedClientTimestamp: actorTs }
+                : clearApproval
+                  ? { approvedAt: undefined, approvedBy: undefined, approvedByName: undefined, approvedClientTimestamp: undefined }
+                  : {}),
+              updatedAt: nowIso
+            }
           : c
       )
     );
@@ -232,7 +249,17 @@ export function useAprgit() {
   const handleApproveAllReviewed = async () => {
     if (!selectedProjectId) return;
     const prevSnapshot = prevChangesRef.current;
-    setChanges((curr) => curr.map((c) => (c.status === "reviewed" ? { ...c, status: "approved", updatedAt: new Date().toISOString() } : c)));
+    const nowIso = new Date().toISOString();
+    const actorEmail = getStoredUserEmail() || getDefaultVisualAccountEmail();
+    const actorName = resolveUserDisplayName(actorEmail);
+    const actorTs = getLocalClientTimestamp();
+    setChanges((curr) =>
+      curr.map((c) =>
+        c.status === "reviewed"
+          ? { ...c, status: "approved", approvedAt: nowIso, approvedBy: actorEmail, approvedByName: actorName, approvedClientTimestamp: actorTs, updatedAt: nowIso }
+          : c
+      )
+    );
     setLoading(true);
     setError(null);
     try {

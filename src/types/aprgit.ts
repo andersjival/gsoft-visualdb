@@ -32,6 +32,9 @@ export interface AprgitChangeItem {
   lastActionClientTimestamp?: string;
   reviewedAt?: string;
   approvedAt?: string;
+  approvedBy?: string;
+  approvedByName?: string;
+  approvedClientTimestamp?: string;
   rejectedAt?: string;
   uploadedAt?: string;
   uploadedCommitSha?: string;

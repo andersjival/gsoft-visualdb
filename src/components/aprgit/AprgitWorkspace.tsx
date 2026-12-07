@@ -1,8 +1,16 @@
 import React, { useState, useEffect } from "react";
-import { GitBranch, Database, LogOut, AlertCircle, CheckCircle2, Mail, Settings, RefreshCw } from "lucide-react";
+import { AlertCircle, CheckCircle2, RefreshCw } from "lucide-react";
 import { useAprgit } from "../../hooks/useAprgit";
-import { getDefaultVisualAccountEmail, getStoredUserEmail, resolveConnectedUserEmail, setStoredUserEmail } from "../../services/auth";
+import {
+  getDefaultVisualAccountEmail,
+  getStoredUserEmail,
+  resolveConnectedUserEmail,
+  resolveUserDisplayName,
+  setStoredUserEmail,
+  setStoredUserName
+} from "../../services/auth";
 import { AprgitChangeItem, AprgitProjectSummary } from "../../types/aprgit";
+import { AprgitHeader } from "./AprgitHeader";
 import { AprgitProjectSelector } from "./AprgitProjectSelector";
 import { AprgitProjectView } from "./AprgitProjectView";
 import { AprgitRejectModal } from "./modals/AprgitRejectModal";
@@ -25,8 +33,7 @@ export const AprgitWorkspace: React.FC<AprgitWorkspaceProps> = ({
   const [activeEmail, setActiveEmail] = useState(
     () => getStoredUserEmail() || (userName && userName.includes("@") ? userName : "") || getDefaultVisualAccountEmail()
   );
-  const [editingEmail, setEditingEmail] = useState(false);
-  const [draftEmail, setDraftEmail] = useState("");
+  const [activeName, setActiveName] = useState(() => resolveUserDisplayName(activeEmail));
   const [rejectItem, setRejectItem] = useState<AprgitChangeItem | null>(null);
   const [batchCount, setBatchCount] = useState<number | null>(null);
   const [projectModal, setProjectModal] = useState<{ open: boolean; editing: AprgitProjectSummary | null }>({ open: false, editing: null });
@@ -36,77 +43,27 @@ export const AprgitWorkspace: React.FC<AprgitWorkspaceProps> = ({
 
   useEffect(() => {
     resolveConnectedUserEmail(userName && userName.includes("@") ? userName : undefined).then((email) => {
-      if (email) setActiveEmail(email);
+      if (email) {
+        setActiveEmail(email);
+        setActiveName(resolveUserDisplayName(email));
+      }
     });
     a.loadProjects();
     if (a.selectedProjectId) a.openProject(a.selectedProjectId);
   }, []);
 
-  const saveEmail = (e: React.FormEvent) => {
-    e.preventDefault();
-    const clean = draftEmail.trim().toLowerCase();
-    if (!clean || !clean.includes("@")) return;
-    setStoredUserEmail(clean);
-    setActiveEmail(clean);
-    setEditingEmail(false);
-    a.setNotice({ message: `Conectado como ${clean}. Tus próximos cambios y aprobaciones llevarán tu correo y hora local.` });
+  const handleSaveIdentity = (cleanEmail: string, cleanName: string) => {
+    setStoredUserEmail(cleanEmail);
+    setStoredUserName(cleanName, cleanEmail);
+    const resolvedName = resolveUserDisplayName(cleanEmail, cleanName);
+    setActiveEmail(cleanEmail);
+    setActiveName(resolvedName);
+    a.setNotice({ message: `Conectado como ${resolvedName ? `${resolvedName} (${cleanEmail})` : cleanEmail}. Tus próximos cambios y aprobaciones llevarán tu nombre, correo y hora local.` });
   };
 
   return (
     <div className="min-h-screen bg-[#121212] text-neutral-100 flex flex-col">
-      <header className="sticky top-0 z-30 bg-[#171717] border-b border-[#262626]">
-        <div className="max-w-5xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-xl bg-sky-500/15 border border-sky-400/40 flex items-center justify-center text-sky-400">
-              <GitBranch className="w-4 h-4" />
-            </div>
-            <span className="font-bold text-sm text-white">Aprgit</span>
-            <span className="text-[11px] text-neutral-400 font-mono hidden sm:inline">Control de cambios</span>
-          </div>
-
-          <div className="flex items-center gap-2">
-            {editingEmail ? (
-              <form onSubmit={saveEmail} className="flex items-center gap-1">
-                <input
-                  type="email"
-                  autoFocus
-                  value={draftEmail}
-                  onChange={(e) => setDraftEmail(e.target.value)}
-                  placeholder="tucorreo@ejemplo.com"
-                  className="px-2.5 py-1 rounded-lg text-xs bg-[#121212] border border-sky-400/60 text-white w-44 focus:outline-none"
-                />
-                <button type="submit" className="px-2 py-1 rounded-lg text-xs font-bold bg-sky-400 text-black cursor-pointer">OK</button>
-                <button type="button" onClick={() => setEditingEmail(false)} className="px-2 py-1 rounded-lg text-xs bg-[#222] text-neutral-300 cursor-pointer">X</button>
-              </form>
-            ) : (
-              <button
-                type="button"
-                onClick={() => { setDraftEmail(activeEmail); setEditingEmail(true); }}
-                title="Cambiar correo del usuario conectado"
-                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs bg-[#202020] hover:bg-[#282828] text-amber-300 border border-[#2f2f2f] cursor-pointer"
-              >
-                <Mail className="w-3.5 h-3.5" />
-                <span className="max-w-[140px] sm:max-w-[200px] truncate">{activeEmail || "Definir correo"}</span>
-              </button>
-            )}
-            <button type="button" onClick={onSwitchToVisualDb} className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#202020] hover:bg-[#282828] text-[#3ecf8e] border border-[#2f2f2f] cursor-pointer">
-              <Database className="w-3.5 h-3.5" /><span>BD-Visual</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setIsRulesModalOpen(true)}
-              title="Configuración: copiar o descargar GEMINI.md para colaboradores"
-              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-[#202020] hover:bg-[#282828] text-sky-300 border border-[#2f2f2f] cursor-pointer"
-            >
-              <Settings className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">GEMINI.md</span>
-            </button>
-            <button type="button" onClick={onLogout} title={`Salir (${activeEmail || userName || "Admin"})`} className="p-2 rounded-lg text-neutral-400 hover:text-rose-400 hover:bg-rose-950/20 cursor-pointer">
-              <LogOut className="w-4 h-4" />
-            </button>
-          </div>
-        </div>
-      </header>
+      <AprgitHeader activeEmail={activeEmail} activeName={activeName} userName={userName} onSaveIdentity={handleSaveIdentity} onSwitchToVisualDb={onSwitchToVisualDb} onOpenRules={() => setIsRulesModalOpen(true)} onLogout={onLogout} />
 
       {a.notice && (
         <div className="sticky top-14 z-20 max-w-5xl mx-auto w-full px-4 sm:px-6 pt-3">
@@ -179,12 +136,7 @@ export const AprgitWorkspace: React.FC<AprgitWorkspaceProps> = ({
       <AprgitProjectConfigModal isOpen={projectModal.open} editing={projectModal.editing} onClose={() => setProjectModal({ open: false, editing: null })} onSave={a.handleSaveProject} />
       <AprgitChangeModal isOpen={isChangeModalOpen} defaultBranch={a.selectedProject?.config.previewBranch} onClose={() => setIsChangeModalOpen(false)} onCreate={a.handleAddChange} />
       <AprgitApiModal isOpen={isApiModalOpen} onClose={() => setIsApiModalOpen(false)} />
-      <AprgitGeminiRulesModal
-        isOpen={isRulesModalOpen}
-        onClose={() => setIsRulesModalOpen(false)}
-        projects={a.projects}
-        selectedProject={a.selectedProject}
-      />
+      <AprgitGeminiRulesModal isOpen={isRulesModalOpen} onClose={() => setIsRulesModalOpen(false)} projects={a.projects} selectedProject={a.selectedProject} />
     </div>
   );
 };

@@ -22,14 +22,15 @@ function base64UrlDecode(str: string): string {
   return atob(s);
 }
 
-export async function createSessionToken(accessCode: string, email?: string): Promise<string | null> {
+export async function createSessionToken(accessCode: string, email?: string, name?: string): Promise<string | null> {
   if (accessCode !== ACCESS_CODE) {
     return null;
   }
   const cleanEmail = (email || "").trim().toLowerCase();
+  const cleanName = (name || "").trim();
   const payload = {
     role: "admin",
-    user: cleanEmail || "Anders Jival - GeoSoft",
+    user: cleanName || cleanEmail || "Anders Jival - GeoSoft",
     email: cleanEmail || undefined,
     iat: Date.now(),
     exp: Date.now() + 1000 * 60 * 60 * 24 * 7 // 7 días

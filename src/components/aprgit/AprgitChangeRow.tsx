@@ -1,6 +1,7 @@
 import React, { useState } from "react";
-import { Eye, Check, XCircle, UploadCloud, CornerDownRight, Trash2, Mail, Clock, ChevronDown } from "lucide-react";
+import { Eye, XCircle, UploadCloud, CornerDownRight, Trash2, Mail, Clock, ChevronDown } from "lucide-react";
 import { AprgitChangeItem, AprgitChangeStatus } from "../../types/aprgit";
+import { AprgitApproveButton } from "./AprgitApproveButton";
 
 interface AprgitChangeRowProps {
   item: AprgitChangeItem;
@@ -72,9 +73,7 @@ export const AprgitChangeRow: React.FC<AprgitChangeRowProps> = ({
           <button type="button" disabled={busy} onClick={() => onSetStatus("reviewed")} className={btnCls(item.status === "reviewed", "bg-sky-500/20 text-sky-300 border-sky-500/60")}>
             <Eye className="w-3 h-3" /><span>Revisado</span>
           </button>
-          <button type="button" disabled={busy} onClick={() => onSetStatus("approved")} className={btnCls(item.status === "approved", "bg-emerald-500/20 text-emerald-300 border-emerald-500/60")}>
-            <Check className="w-3 h-3" /><span>Aprobado</span>
-          </button>
+          <AprgitApproveButton item={item} busy={busy} onApprove={() => onSetStatus("approved")} />
           <button type="button" disabled={busy} onClick={onRequestReject} className={btnCls(item.status === "rejected", "bg-rose-500/20 text-rose-300 border-rose-500/60")}>
             <XCircle className="w-3 h-3" /><span>Rechazado</span>
           </button>

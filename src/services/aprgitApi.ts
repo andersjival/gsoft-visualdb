@@ -1,5 +1,5 @@
 import { getHeaders } from "./api";
-import { getDefaultVisualAccountEmail, getStoredUserEmail } from "./auth";
+import { getDefaultVisualAccountEmail, getStoredUserEmail, resolveUserDisplayName } from "./auth";
 import {
   AprgitChangeItem,
   AprgitChangeStatus,
@@ -39,6 +39,10 @@ export function getLocalClientTimestamp(): string {
 
 function getActiveAprgitEmail(): string {
   return getStoredUserEmail() || getDefaultVisualAccountEmail();
+}
+
+function getActiveAprgitName(): string {
+  return resolveUserDisplayName(getActiveAprgitEmail());
 }
 
 function getAprgitHeaders(): HeadersInit {
@@ -102,6 +106,7 @@ export async function createAprgitChange(payload: {
     body: JSON.stringify({
       ...payload,
       authorEmail: getActiveAprgitEmail(),
+      authorName: getActiveAprgitName(),
       clientTimestamp: getLocalClientTimestamp()
     })
   });
@@ -122,6 +127,7 @@ export async function updateAprgitChangeStatus(payload: {
     body: JSON.stringify({
       ...payload,
       authorEmail: getActiveAprgitEmail(),
+      authorName: getActiveAprgitName(),
       clientTimestamp: getLocalClientTimestamp()
     })
   });
@@ -138,6 +144,7 @@ export async function approveAllReviewedChanges(projectId: string): Promise<{ ch
       projectId,
       action: "approve-reviewed",
       authorEmail: getActiveAprgitEmail(),
+      authorName: getActiveAprgitName(),
       clientTimestamp: getLocalClientTimestamp()
     })
   });
@@ -175,6 +182,7 @@ export async function markApprovedChangesUploaded(projectId: string): Promise<Ap
       projectId,
       action: "mark-uploaded",
       authorEmail: getActiveAprgitEmail(),
+      authorName: getActiveAprgitName(),
       clientTimestamp: getLocalClientTimestamp()
     })
   });

@@ -1,6 +1,6 @@
 import { verifySessionToken, verifySessionTokenPayload } from "./_auth";
-import { runD1Sql } from "./_cf";
-import { VISUALDB_KV_NAMESPACE_ID, getVisualProjects, saveVisualProjects, VisualProjectRecord } from "./_store";
+import { getBuiltInAccounts, runD1Sql } from "./_cf";
+import { getCustomAccounts, VISUALDB_KV_NAMESPACE_ID, getVisualProjects, saveVisualProjects, VisualProjectRecord } from "./_store";
 
 export const APRGIT_D1_DATABASE_ID = "6470d0e1-c476-41bd-aff5-5763bddd10a0";
 
@@ -38,6 +38,9 @@ export interface AprgitChangeItem {
   lastActionClientTimestamp?: string;
   reviewedAt?: string;
   approvedAt?: string;
+  approvedBy?: string;
+  approvedByName?: string;
+  approvedClientTimestamp?: string;
   rejectedAt?: string;
   uploadedAt?: string;
   uploadedCommitSha?: string;
@@ -112,6 +115,9 @@ async function ensureSchema(env?: Record<string, any>): Promise<void> {
       last_action_client_timestamp TEXT,
       reviewed_at TEXT,
       approved_at TEXT,
+      approved_by TEXT,
+      approved_by_name TEXT,
+      approved_client_timestamp TEXT,
       rejected_at TEXT,
       uploaded_at TEXT,
       uploaded_commit_sha TEXT
@@ -131,7 +137,10 @@ async function ensureSchema(env?: Record<string, any>): Promise<void> {
     "author_email TEXT",
     "client_timestamp TEXT",
     "last_action_by TEXT",
-    "last_action_client_timestamp TEXT"
+    "last_action_client_timestamp TEXT",
+    "approved_by TEXT",
+    "approved_by_name TEXT",
+    "approved_client_timestamp TEXT"
   ]) {
     await runD1Sql(APRGIT_D1_DATABASE_ID, `ALTER TABLE aprgit_changes ADD COLUMN ${col}`, [], env, "george").catch(() => {});
   }
@@ -176,6 +185,9 @@ function rowToChange(r: any): AprgitChangeItem {
     ...(r.last_action_client_timestamp ? { lastActionClientTimestamp: r.last_action_client_timestamp } : {}),
     ...(r.reviewed_at ? { reviewedAt: r.reviewed_at } : {}),
     ...(r.approved_at ? { approvedAt: r.approved_at } : {}),
+    ...(r.approved_by ? { approvedBy: r.approved_by } : {}),
+    ...(r.approved_by_name ? { approvedByName: r.approved_by_name } : {}),
+    ...(r.approved_client_timestamp ? { approvedClientTimestamp: r.approved_client_timestamp } : {}),
     ...(r.rejected_at ? { rejectedAt: r.rejected_at } : {}),
     ...(r.uploaded_at ? { uploadedAt: r.uploaded_at } : {}),
     ...(r.uploaded_commit_sha ? { uploadedCommitSha: r.uploaded_commit_sha } : {})
@@ -239,6 +251,25 @@ export async function resolveAprgitActorEmail(context: any, body?: any): Promise
   if (bearer && !bearer.startsWith("apr_")) {
     const payload = await verifySessionTokenPayload(bearer);
     if (payload.email) return payload.email;
+  }
+  return undefined;
+}
+
+export async function resolveAprgitActorName(context: any, body?: any, actorEmail?: string): Promise<string | undefined> {
+  const fromBody = String(body?.authorName || body?.actorName || "").trim();
+  if (fromBody && !fromBody.includes("@")) return fromBody;
+  const cleanEmail = (actorEmail || "").trim().toLowerCase();
+  if (cleanEmail) {
+    const builtIn = getBuiltInAccounts(context.env).find((a) => a.email.toLowerCase() === cleanEmail);
+    if (builtIn?.name) return builtIn.name;
+    const custom = await getCustomAccounts(context.env).catch(() => []);
+    const customMatch = custom.find((a) => a.email?.toLowerCase() === cleanEmail);
+    if (customMatch?.name) return customMatch.name;
+  }
+  const bearer = context.request.headers.get("Authorization")?.replace(/^Bearer\s+/i, "").trim() || "";
+  if (bearer && !bearer.startsWith("apr_")) {
+    const payload = await verifySessionTokenPayload(bearer);
+    if (payload.user && !payload.user.includes("@")) return payload.user;
   }
   return undefined;
 }
@@ -370,8 +401,8 @@ export async function insertAprgitChange(item: AprgitChangeItem, env?: Record<st
     `INSERT OR IGNORE INTO aprgit_changes (
       id, project_id, parent_change_id, title, description, branch, commit_sha, status,
       rejection_comment, created_at, updated_at, author_email, client_timestamp,
-      last_action_by, last_action_client_timestamp, reviewed_at, approved_at, rejected_at, uploaded_at, uploaded_commit_sha
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      last_action_by, last_action_client_timestamp, reviewed_at, approved_at, approved_by, approved_by_name, approved_client_timestamp, rejected_at, uploaded_at, uploaded_commit_sha
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       item.id,
       item.projectId,
@@ -390,6 +421,9 @@ export async function insertAprgitChange(item: AprgitChangeItem, env?: Record<st
       item.lastActionClientTimestamp ?? null,
       item.reviewedAt ?? null,
       item.approvedAt ?? null,
+      item.approvedBy ?? null,
+      item.approvedByName ?? null,
+      item.approvedClientTimestamp ?? null,
       item.rejectedAt ?? null,
       item.uploadedAt ?? null,
       item.uploadedCommitSha ?? null
@@ -406,11 +440,13 @@ export async function updateAprgitChangeStatusD1(params: {
   rejectionComment?: string;
   uploadedCommitSha?: string;
   actorEmail?: string;
+  actorName?: string;
   clientTimestamp?: string;
 }, env?: Record<string, any>): Promise<AprgitChangeItem | null> {
   await ensureSchema(env);
   await migrateProjectChangesIfNeeded(params.projectId, env);
   const now = new Date().toISOString();
+  const clearApproval = params.status === "pending" || params.status === "reviewed" || params.status === "rejected";
   const res = await runD1Sql(
     APRGIT_D1_DATABASE_ID,
     `UPDATE aprgit_changes SET
@@ -419,7 +455,10 @@ export async function updateAprgitChangeStatusD1(params: {
       last_action_by = COALESCE(?, last_action_by),
       last_action_client_timestamp = COALESCE(?, last_action_client_timestamp),
       reviewed_at = CASE WHEN ? = 'reviewed' THEN ? ELSE reviewed_at END,
-      approved_at = CASE WHEN ? = 'approved' THEN ? ELSE approved_at END,
+      approved_at = CASE WHEN ? = 'approved' THEN ? WHEN ? = 1 THEN NULL ELSE approved_at END,
+      approved_by = CASE WHEN ? = 'approved' THEN COALESCE(?, approved_by) WHEN ? = 1 THEN NULL ELSE approved_by END,
+      approved_by_name = CASE WHEN ? = 'approved' THEN COALESCE(?, approved_by_name) WHEN ? = 1 THEN NULL ELSE approved_by_name END,
+      approved_client_timestamp = CASE WHEN ? = 'approved' THEN COALESCE(?, approved_client_timestamp) WHEN ? = 1 THEN NULL ELSE approved_client_timestamp END,
       rejected_at = CASE WHEN ? = 'rejected' THEN ? ELSE rejected_at END,
       rejection_comment = CASE WHEN ? = 'rejected' THEN ? ELSE rejection_comment END,
       uploaded_at = CASE WHEN ? = 'uploaded' THEN ? ELSE uploaded_at END,
@@ -432,7 +471,10 @@ export async function updateAprgitChangeStatusD1(params: {
       params.actorEmail ?? null,
       params.clientTimestamp ?? null,
       params.status, now,
-      params.status, now,
+      params.status, now, clearApproval ? 1 : 0,
+      params.status, params.actorEmail ?? null, clearApproval ? 1 : 0,
+      params.status, params.actorName ?? null, clearApproval ? 1 : 0,
+      params.status, params.clientTimestamp ?? null, clearApproval ? 1 : 0,
       params.status, now,
       params.status, params.rejectionComment ?? null,
       params.status, now,
@@ -450,7 +492,8 @@ export async function approveReviewedChangesD1(
   projectId: string,
   actorEmail?: string,
   clientTimestamp?: string,
-  env?: Record<string, any>
+  env?: Record<string, any>,
+  actorName?: string
 ): Promise<number> {
   await ensureSchema(env);
   await migrateProjectChangesIfNeeded(projectId, env);
@@ -458,10 +501,13 @@ export async function approveReviewedChangesD1(
   const res = await runD1Sql(
     APRGIT_D1_DATABASE_ID,
     `UPDATE aprgit_changes SET status = 'approved', approved_at = ?, updated_at = ?,
+      approved_by = COALESCE(?, approved_by),
+      approved_by_name = COALESCE(?, approved_by_name),
+      approved_client_timestamp = COALESCE(?, approved_client_timestamp),
       last_action_by = COALESCE(?, last_action_by),
       last_action_client_timestamp = COALESCE(?, last_action_client_timestamp)
      WHERE project_id = ? AND status = 'reviewed'`,
-    [now, now, actorEmail ?? null, clientTimestamp ?? null, projectId],
+    [now, now, actorEmail ?? null, actorName ?? null, clientTimestamp ?? null, actorEmail ?? null, clientTimestamp ?? null, projectId],
     env,
     "george"
   );

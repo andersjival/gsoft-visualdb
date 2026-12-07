@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from "react";
-import { KeyRound, ShieldCheck, Eye, EyeOff, Lock, AlertCircle, Mail } from "lucide-react";
-import { detectCloudflareAccessEmail, getDefaultVisualAccountEmail, getStoredUserEmail, loginWithAccessCode } from "../services/auth";
+import { KeyRound, ShieldCheck, Eye, EyeOff, Lock, AlertCircle, Mail, User } from "lucide-react";
+import { detectCloudflareAccessEmail, getDefaultVisualAccountEmail, getStoredUserEmail, loginWithAccessCode, resolveUserDisplayName } from "../services/auth";
 
 interface LoginModalProps {
   onSuccess: (token: string, user: string) => void;
@@ -8,11 +8,15 @@ interface LoginModalProps {
 
 export const LoginModal: React.FC<LoginModalProps> = ({ onSuccess }) => {
   const [email, setEmail] = useState(() => getStoredUserEmail() || getDefaultVisualAccountEmail());
+  const [displayName, setDisplayName] = useState(() => resolveUserDisplayName(getStoredUserEmail() || getDefaultVisualAccountEmail()));
 
   useEffect(() => {
     if (getStoredUserEmail()) return;
     detectCloudflareAccessEmail().then((cf) => {
-      if (cf) setEmail(cf);
+      if (cf) {
+        setEmail(cf);
+        setDisplayName(resolveUserDisplayName(cf));
+      }
     });
   }, []);
   const [code, setCode] = useState("");
@@ -34,7 +38,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({ onSuccess }) => {
     setLoading(true);
     setError(null);
 
-    const result = await loginWithAccessCode(code.trim(), email.trim());
+    const result = await loginWithAccessCode(code.trim(), email.trim(), displayName.trim());
     if (result.success && result.token) {
       onSuccess(result.token, result.email || result.user || email.trim());
     } else {
@@ -59,48 +63,29 @@ export const LoginModal: React.FC<LoginModalProps> = ({ onSuccess }) => {
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4">
-          <div>
-            <label className="block text-xs font-semibold text-neutral-300 uppercase tracking-wider mb-2">
-              Tu Correo de Usuario
-            </label>
-            <div className="relative">
-              <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-neutral-500">
-                <Mail className="w-4 h-4" />
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-semibold text-neutral-300 uppercase tracking-wider mb-1.5">Tu Nombre</label>
+              <div className="relative">
+                <User className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-neutral-500 pointer-events-none" />
+                <input type="text" value={displayName} onChange={(e) => setDisplayName(e.target.value)} placeholder="Tu nombre" disabled={loading} className="w-full pl-9 pr-3 py-2.5 bg-[#1f1f1f] border border-[#333] rounded-xl text-neutral-100 placeholder-neutral-500 focus:outline-none focus:border-[#3ecf8e] text-sm transition" />
               </div>
-              <input
-                type="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="tucorreo@ejemplo.com"
-                disabled={loading}
-                className="w-full pl-9 pr-3 py-3 bg-[#1f1f1f] border border-[#333] rounded-xl text-neutral-100 placeholder-neutral-500 focus:outline-none focus:border-[#3ecf8e] text-sm transition"
-                autoFocus={!email}
-              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-neutral-300 uppercase tracking-wider mb-1.5">Tu Correo</label>
+              <div className="relative">
+                <Mail className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-neutral-500 pointer-events-none" />
+                <input type="email" value={email} onChange={(e) => { setEmail(e.target.value); setDisplayName(resolveUserDisplayName(e.target.value)); }} placeholder="tucorreo@ejemplo.com" disabled={loading} autoFocus={!email} className="w-full pl-9 pr-3 py-2.5 bg-[#1f1f1f] border border-[#333] rounded-xl text-neutral-100 placeholder-neutral-500 focus:outline-none focus:border-[#3ecf8e] text-sm transition" />
+              </div>
             </div>
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-neutral-300 uppercase tracking-wider mb-2">
-              Código de Acceso Tokenizado
-            </label>
+            <label className="block text-xs font-semibold text-neutral-300 uppercase tracking-wider mb-2">Código de Acceso Tokenizado</label>
             <div className="relative">
-              <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-neutral-500">
-                <Lock className="w-4 h-4" />
-              </div>
-              <input
-                type={showPassword ? "text" : "password"}
-                value={code}
-                onChange={(e) => setCode(e.target.value)}
-                placeholder="Ingresa tu código..."
-                disabled={loading}
-                className="w-full pl-9 pr-10 py-3 bg-[#1f1f1f] border border-[#333] rounded-xl text-neutral-100 placeholder-neutral-500 focus:outline-none focus:border-[#3ecf8e] font-mono text-sm transition"
-                autoFocus={Boolean(email)}
-              />
-              <button
-                type="button"
-                onClick={() => setShowPassword(!showPassword)}
-                className="absolute inset-y-0 right-0 pr-3 flex items-center text-neutral-400 hover:text-white transition"
-              >
+              <Lock className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-neutral-500 pointer-events-none" />
+              <input type={showPassword ? "text" : "password"} value={code} onChange={(e) => setCode(e.target.value)} placeholder="Ingresa tu código..." disabled={loading} autoFocus={Boolean(email)} className="w-full pl-9 pr-10 py-3 bg-[#1f1f1f] border border-[#333] rounded-xl text-neutral-100 placeholder-neutral-500 focus:outline-none focus:border-[#3ecf8e] font-mono text-sm transition" />
+              <button type="button" onClick={() => setShowPassword(!showPassword)} className="absolute inset-y-0 right-0 pr-3 flex items-center text-neutral-400 hover:text-white transition">
                 {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
               </button>
             </div>
@@ -108,24 +93,12 @@ export const LoginModal: React.FC<LoginModalProps> = ({ onSuccess }) => {
 
           {error && (
             <div className="flex items-center gap-2 text-rose-400 text-xs bg-rose-950/30 border border-rose-900/50 p-2.5 rounded-lg">
-              <AlertCircle className="w-4 h-4 flex-shrink-0" />
-              <span>{error}</span>
+              <AlertCircle className="w-4 h-4 flex-shrink-0" /><span>{error}</span>
             </div>
           )}
 
-          <button
-            type="submit"
-            disabled={loading}
-            className="w-full py-3 px-4 bg-[#3ecf8e] hover:bg-[#34b27b] text-black font-bold rounded-xl text-sm transition shadow-lg flex items-center justify-center gap-2 disabled:opacity-50"
-          >
-            {loading ? (
-              <span className="inline-block w-4 h-4 border-2 border-black border-t-transparent rounded-full animate-spin" />
-            ) : (
-              <>
-                <KeyRound className="w-4 h-4 stroke-[2.5]" />
-                <span>Desbloquear Panel</span>
-              </>
-            )}
+          <button type="submit" disabled={loading} className="w-full py-3 px-4 bg-[#3ecf8e] hover:bg-[#34b27b] text-black font-bold rounded-xl text-sm transition shadow-lg flex items-center justify-center gap-2 disabled:opacity-50">
+            {loading ? <span className="inline-block w-4 h-4 border-2 border-black border-t-transparent rounded-full animate-spin" /> : <><KeyRound className="w-4 h-4 stroke-[2.5]" /><span>Desbloquear Panel</span></>}
           </button>
         </form>
 

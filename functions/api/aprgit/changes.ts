@@ -11,6 +11,7 @@ import {
   insertAprgitChange,
   markChangesUploadedD1,
   resolveAprgitActorEmail,
+  resolveAprgitActorName,
   updateAprgitChangeStatusD1,
   AprgitChangeItem,
   AprgitChangeStatus
@@ -56,10 +57,11 @@ export const onRequestPost = async (context: any) => {
     if (!projectId) return aprgitJson({ success: false, error: "projectId es requerido" }, 400);
 
     const actorEmail = await resolveAprgitActorEmail(context, body);
+    const actorName = await resolveAprgitActorName(context, body, actorEmail);
     const clientTimestamp = body.clientTimestamp ? String(body.clientTimestamp).trim() : undefined;
 
     if (body.action === "approve-reviewed") {
-      const updatedCount = await approveReviewedChangesD1(projectId, actorEmail, clientTimestamp, context.env);
+      const updatedCount = await approveReviewedChangesD1(projectId, actorEmail, clientTimestamp, context.env, actorName);
       const next = await getAprgitChanges(projectId, context.env);
       const deploy = updatedCount > 0
         ? await triggerGithubDeployForProject(projectId, context.env).catch((e: any) => ({ triggered: false, reason: e.message }))
@@ -118,6 +120,7 @@ export const onRequestPatch = async (context: any) => {
     }
 
     const actorEmail = await resolveAprgitActorEmail(context, body);
+    const actorName = await resolveAprgitActorName(context, body, actorEmail);
     const clientTimestamp = body.clientTimestamp ? String(body.clientTimestamp).trim() : undefined;
 
     const updatedItem = await updateAprgitChangeStatusD1(
@@ -128,6 +131,7 @@ export const onRequestPatch = async (context: any) => {
         rejectionComment,
         uploadedCommitSha: body.uploadedCommitSha ? String(body.uploadedCommitSha).trim() : undefined,
         actorEmail,
+        actorName,
         clientTimestamp
       },
       context.env

@@ -356,8 +356,13 @@ export function buildDefaultProjectConfig(proj: { id: string; name: string }): A
 }
 
 export async function getAprgitProjectsMeta(env?: Record<string, any>): Promise<Record<string, AprgitProjectConfig>> {
-  await ensureSchema(env);
-  const res = await runD1Sql(APRGIT_D1_DATABASE_ID, `SELECT * FROM aprgit_projects_meta`, [], env, "george");
+  let res;
+  try {
+    res = await runD1Sql(APRGIT_D1_DATABASE_ID, `SELECT * FROM aprgit_projects_meta`, [], env, "george");
+  } catch {
+    await ensureSchema(env);
+    res = await runD1Sql(APRGIT_D1_DATABASE_ID, `SELECT * FROM aprgit_projects_meta`, [], env, "george");
+  }
   if (!res.results.length && !(await getSetting("migrated:projects-meta", env))) {
     const legacy = await kvGetLegacy<Record<string, AprgitProjectConfig>>("aprgit:projects-meta", {}, env);
     for (const [pid, cfg] of Object.entries(legacy)) {
@@ -424,15 +429,36 @@ async function migrateProjectChangesIfNeeded(projectId: string, env?: Record<str
 
 export async function getAprgitChanges(projectId: string, env?: Record<string, any>): Promise<AprgitChangeItem[]> {
   if (!projectId) return [];
-  await ensureSchema(env);
-  await migrateProjectChangesIfNeeded(projectId, env);
-  const res = await runD1Sql(
-    APRGIT_D1_DATABASE_ID,
-    `SELECT * FROM aprgit_changes WHERE project_id = ? ORDER BY created_at ASC`,
-    [projectId],
-    env,
-    "george"
-  );
+  let res;
+  try {
+    res = await runD1Sql(
+      APRGIT_D1_DATABASE_ID,
+      `SELECT * FROM aprgit_changes WHERE project_id = ? ORDER BY created_at ASC`,
+      [projectId],
+      env,
+      "george"
+    );
+  } catch {
+    await ensureSchema(env);
+    await migrateProjectChangesIfNeeded(projectId, env);
+    res = await runD1Sql(
+      APRGIT_D1_DATABASE_ID,
+      `SELECT * FROM aprgit_changes WHERE project_id = ? ORDER BY created_at ASC`,
+      [projectId],
+      env,
+      "george"
+    );
+  }
+  if (!res.results.length && !migratedProjects.has(projectId)) {
+    await migrateProjectChangesIfNeeded(projectId, env);
+    res = await runD1Sql(
+      APRGIT_D1_DATABASE_ID,
+      `SELECT * FROM aprgit_changes WHERE project_id = ? ORDER BY created_at ASC`,
+      [projectId],
+      env,
+      "george"
+    );
+  }
   return res.results.map(rowToChange);
 }
 
@@ -617,15 +643,26 @@ export async function getAllAprgitStatusCounts(
   projectIds: string[],
   env?: Record<string, any>
 ): Promise<Record<string, { pending: number; reviewed: number; approved: number; rejected: number; uploaded: number; total: number }>> {
-  await ensureSchema(env);
-  await Promise.all(projectIds.map((pid) => migrateProjectChangesIfNeeded(pid, env)));
-  const res = await runD1Sql(
-    APRGIT_D1_DATABASE_ID,
-    `SELECT project_id, status, COUNT(*) as cnt FROM aprgit_changes GROUP BY project_id, status`,
-    [],
-    env,
-    "george"
-  );
+  let res;
+  try {
+    res = await runD1Sql(
+      APRGIT_D1_DATABASE_ID,
+      `SELECT project_id, status, COUNT(*) as cnt FROM aprgit_changes GROUP BY project_id, status`,
+      [],
+      env,
+      "george"
+    );
+  } catch {
+    await ensureSchema(env);
+    await Promise.all(projectIds.map((pid) => migrateProjectChangesIfNeeded(pid, env)));
+    res = await runD1Sql(
+      APRGIT_D1_DATABASE_ID,
+      `SELECT project_id, status, COUNT(*) as cnt FROM aprgit_changes GROUP BY project_id, status`,
+      [],
+      env,
+      "george"
+    );
+  }
   const map: Record<string, { pending: number; reviewed: number; approved: number; rejected: number; uploaded: number; total: number }> = {};
   for (const r of res.results) {
     const pid = String(r.project_id);

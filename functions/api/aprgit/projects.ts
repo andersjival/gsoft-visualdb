@@ -19,11 +19,11 @@ const EMPTY_COUNTS = { pending: 0, reviewed: 0, approved: 0, rejected: 0, upload
 export const onRequestGet = async (context: any) => {
   if (!(await authorizeAprgit(context))) return aprgitJson({ success: false, error: "No autorizado" }, 401);
   try {
-    const [visualProjects, metaMap] = await Promise.all([
+    const [visualProjects, metaMap, countsByProject] = await Promise.all([
       getVisualProjects(context.env),
-      getAprgitProjectsMeta(context.env)
+      getAprgitProjectsMeta(context.env),
+      getAllAprgitStatusCounts([], context.env)
     ]);
-    const countsByProject = await getAllAprgitStatusCounts(visualProjects.map((p) => p.id), context.env);
 
     const projects = visualProjects.map((vp) => ({
       id: vp.id,

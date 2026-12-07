@@ -1,5 +1,5 @@
-import React from "react";
-import { Eye, Check, XCircle, UploadCloud, CornerDownRight, Trash2, Mail, Clock } from "lucide-react";
+import React, { useState } from "react";
+import { Eye, Check, XCircle, UploadCloud, CornerDownRight, Trash2, Mail, Clock, ChevronDown } from "lucide-react";
 import { AprgitChangeItem, AprgitChangeStatus } from "../../types/aprgit";
 
 interface AprgitChangeRowProps {
@@ -33,6 +33,7 @@ function formatFallbackTime(iso?: string) {
 export const AprgitChangeRow: React.FC<AprgitChangeRowProps> = ({
   item, fallbackEmail, requestNumber, isChild = false, busy, onSetStatus, onRequestReject, onDelete
 }) => {
+  const [descOpen, setDescOpen] = useState(false);
   const badge = STATUS_BADGE[item.status] || STATUS_BADGE.pending;
   const authorLabel = item.authorEmail || fallbackEmail;
   const computerTime = item.clientTimestamp || formatFallbackTime(item.createdAt);
@@ -44,12 +45,12 @@ export const AprgitChangeRow: React.FC<AprgitChangeRowProps> = ({
       : "bg-[#171717] border-[#282828]";
 
   const btnCls = (active: boolean, activeCls: string) =>
-    `flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border transition cursor-pointer disabled:opacity-50 ${
+    `flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold border transition cursor-pointer disabled:opacity-50 ${
       active ? activeCls : "bg-[#202020] hover:bg-[#282828] text-neutral-300 border-[#2f2f2f]"
     }`;
 
   return (
-    <div className={`p-3.5 rounded-xl border transition space-y-2 ${rowBg}`}>
+    <div className={`p-3 rounded-xl border transition space-y-1.5 ${rowBg}`}>
       <div className="flex items-center justify-between gap-2 flex-wrap pb-1.5 border-b border-[#242424]">
         <div className="flex items-center gap-2 flex-wrap">
           <span className="inline-flex items-center justify-center min-w-[26px] px-1.5 py-0.5 rounded-md text-[11px] font-mono font-bold bg-sky-500/20 text-sky-300 border border-sky-400/40" title={`Solicitud #${requestNumber}`}>
@@ -66,55 +67,69 @@ export const AprgitChangeRow: React.FC<AprgitChangeRowProps> = ({
             </span>
           )}
         </div>
+
+        <div className="flex items-center gap-1.5 flex-wrap shrink-0">
+          <button type="button" disabled={busy} onClick={() => onSetStatus("reviewed")} className={btnCls(item.status === "reviewed", "bg-sky-500/20 text-sky-300 border-sky-500/60")}>
+            <Eye className="w-3 h-3" /><span>Revisado</span>
+          </button>
+          <button type="button" disabled={busy} onClick={() => onSetStatus("approved")} className={btnCls(item.status === "approved", "bg-emerald-500/20 text-emerald-300 border-emerald-500/60")}>
+            <Check className="w-3 h-3" /><span>Aprobado</span>
+          </button>
+          <button type="button" disabled={busy} onClick={onRequestReject} className={btnCls(item.status === "rejected", "bg-rose-500/20 text-rose-300 border-rose-500/60")}>
+            <XCircle className="w-3 h-3" /><span>Rechazado</span>
+          </button>
+          <button type="button" disabled={busy} onClick={() => onSetStatus("uploaded")} className={btnCls(item.status === "uploaded", "bg-purple-500/20 text-purple-300 border-purple-500/60")}>
+            <UploadCloud className="w-3 h-3" /><span>Subido</span>
+          </button>
+          <button type="button" disabled={busy} onClick={onDelete} title="Eliminar" className="p-1 rounded-lg text-neutral-500 hover:text-rose-400 hover:bg-rose-950/30 transition cursor-pointer">
+            <Trash2 className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      </div>
+
+      <div className="flex items-center justify-between gap-2 flex-wrap">
+        <button
+          type="button"
+          disabled={!item.description}
+          onClick={() => item.description && setDescOpen((v) => !v)}
+          className={`flex items-center gap-2 flex-wrap min-w-0 text-left ${item.description ? "cursor-pointer group" : "cursor-default"}`}
+          title={item.description ? (descOpen ? "Ocultar descripción" : "Ver descripción") : undefined}
+        >
+          {isChild && (
+            <span className="inline-flex items-center gap-1 text-[10px] font-bold px-1.5 py-0.5 rounded bg-indigo-500/20 text-indigo-300 border border-indigo-400/30">
+              <CornerDownRight className="w-3 h-3" /> Corrección
+            </span>
+          )}
+          <span className={`px-2 py-0.5 rounded-md text-[10px] font-bold border ${badge.cls}`}>{badge.label}</span>
+          <span className="font-semibold text-sm text-white break-words group-hover:text-sky-200 transition-colors">{item.title}</span>
+          {item.commitSha && (
+            <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-[#222] text-neutral-400 border border-[#303030]" title="Commit registrado del cambio">
+              {item.commitSha.slice(0, 8)}
+            </span>
+          )}
+          {item.uploadedCommitSha && item.uploadedCommitSha.slice(0, 8) !== item.commitSha?.slice(0, 8) && (
+            <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-purple-950/50 text-purple-300 border border-purple-700/50" title="Commit real en producción">
+              prod: {item.uploadedCommitSha.slice(0, 8)}
+            </span>
+          )}
+          {item.description && (
+            <span className="inline-flex items-center gap-0.5 text-[10px] font-medium text-neutral-400 group-hover:text-sky-300 transition-colors">
+              <ChevronDown className={`w-3.5 h-3.5 transition-transform duration-150 ${descOpen ? "rotate-180 text-sky-400" : ""}`} />
+              <span>{descOpen ? "Ocultar" : "Detalle"}</span>
+            </span>
+          )}
+        </button>
+
         {item.lastActionBy && (
-          <span className="text-[10px] text-neutral-400 font-mono">
+          <span className="text-[10px] text-neutral-500 font-mono shrink-0">
             Última acción: {item.lastActionBy}{item.lastActionClientTimestamp ? ` · ${item.lastActionClientTimestamp}` : ""}
           </span>
         )}
       </div>
 
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-        <div className="min-w-0 space-y-1">
-          <div className="flex items-center gap-2 flex-wrap">
-            {isChild && (
-              <span className="inline-flex items-center gap-1 text-[10px] font-bold px-1.5 py-0.5 rounded bg-indigo-500/20 text-indigo-300 border border-indigo-400/30">
-                <CornerDownRight className="w-3 h-3" /> Corrección
-              </span>
-            )}
-            <span className={`px-2 py-0.5 rounded-md text-[10px] font-bold border ${badge.cls}`}>{badge.label}</span>
-            <span className="font-semibold text-sm text-white break-words">{item.title}</span>
-            {item.commitSha && (
-              <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-[#222] text-neutral-400 border border-[#303030]" title="Commit registrado del cambio">
-                {item.commitSha.slice(0, 8)}
-              </span>
-            )}
-            {item.uploadedCommitSha && item.uploadedCommitSha.slice(0, 8) !== item.commitSha?.slice(0, 8) && (
-              <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-purple-950/50 text-purple-300 border border-purple-700/50" title="Commit real en producción">
-                prod: {item.uploadedCommitSha.slice(0, 8)}
-              </span>
-            )}
-          </div>
-          {item.description && <p className="text-xs text-neutral-400">{item.description}</p>}
-        </div>
-
-        <div className="flex items-center gap-1.5 flex-wrap shrink-0">
-          <button type="button" disabled={busy} onClick={() => onSetStatus("reviewed")} className={btnCls(item.status === "reviewed", "bg-sky-500/20 text-sky-300 border-sky-500/60")}>
-            <Eye className="w-3.5 h-3.5" /><span>Revisado</span>
-          </button>
-          <button type="button" disabled={busy} onClick={() => onSetStatus("approved")} className={btnCls(item.status === "approved", "bg-emerald-500/20 text-emerald-300 border-emerald-500/60")}>
-            <Check className="w-3.5 h-3.5" /><span>Aprobado</span>
-          </button>
-          <button type="button" disabled={busy} onClick={onRequestReject} className={btnCls(item.status === "rejected", "bg-rose-500/20 text-rose-300 border-rose-500/60")}>
-            <XCircle className="w-3.5 h-3.5" /><span>Rechazado</span>
-          </button>
-          <button type="button" disabled={busy} onClick={() => onSetStatus("uploaded")} className={btnCls(item.status === "uploaded", "bg-purple-500/20 text-purple-300 border-purple-500/60")}>
-            <UploadCloud className="w-3.5 h-3.5" /><span>Subido</span>
-          </button>
-          <button type="button" disabled={busy} onClick={onDelete} title="Eliminar" className="p-1.5 rounded-lg text-neutral-500 hover:text-rose-400 hover:bg-rose-950/30 transition cursor-pointer">
-            <Trash2 className="w-3.5 h-3.5" />
-          </button>
-        </div>
-      </div>
+      {item.description && descOpen && (
+        <p className="text-xs text-neutral-400 pt-1.5 border-t border-[#222] leading-relaxed">{item.description}</p>
+      )}
 
       {item.status === "rejected" && item.rejectionComment && (
         <div className="p-2.5 rounded-lg bg-rose-950/40 border border-rose-800/50 text-xs text-rose-200">

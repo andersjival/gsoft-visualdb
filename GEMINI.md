@@ -27,3 +27,4 @@ Para proyectos gestionados por Aprgit (`aprgit-deploy.yml`), cada cambio nuevo d
   node C:\Users\User\.gemini\scripts\aprgit-cli.cjs add-change --project "<Proyecto>" --title "<Resumen claro>" --sha "<SHA>" --branch pw-<slug> --target <v2|r2|vr2> --auto-approve --agent "Antigravity"
   ```
 - **Aislamiento en `aprgit-deploy.yml`:** El workflow debe fusionar únicamente `c.branch` (si es `pw-<slug>`) o hacer `git cherry-pick` de `c.commitSha` de los ítems `approved`, y limpiar las ramas `pw-*` ya publicadas tras empujar `main`.
+- **Preview visual compartido vs. código aislado:** Aunque cada rama `pw-<slug>` aísla el código en GitHub/Aprgit para el merge selectivo, si el proyecto usa un único dominio de preview (ej. `https://pw.byfiocr.com`), desplegar preview desde dos chats simultáneos sobrescribe solo la vista previa compartida sin mezclar commits en producción.

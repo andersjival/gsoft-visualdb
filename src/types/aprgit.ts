@@ -52,3 +52,39 @@ export interface AprgitProjectSummary {
   config: AprgitProjectConfig;
   counts: Record<AprgitChangeStatus, number> & { total: number };
 }
+
+export interface AprgitWorkflowStep {
+  number: number;
+  name: string;
+  status: string;
+  conclusion: string | null;
+  startedAt?: string;
+  completedAt?: string;
+}
+
+export interface AprgitWorkflowJob {
+  id: number;
+  name: string;
+  status: string;
+  conclusion: string | null;
+  startedAt?: string;
+  completedAt?: string;
+  steps: AprgitWorkflowStep[];
+}
+
+export interface AprgitDeployLogSnapshot {
+  repo: string;
+  reason?: string;
+  run: {
+    id?: number;
+    status: string;
+    conclusion: string | null;
+    htmlUrl?: string;
+    runNumber?: number;
+    createdAt?: string;
+    updatedAt?: string;
+    failedStep?: string;
+    jobs?: AprgitWorkflowJob[];
+    logText?: string;
+  } | null;
+}

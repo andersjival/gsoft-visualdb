@@ -3,6 +3,7 @@ import { getDefaultVisualAccountEmail, getStoredUserEmail, resolveUserDisplayNam
 import {
   AprgitChangeItem,
   AprgitChangeStatus,
+  AprgitDeployLogSnapshot,
   AprgitProdTarget,
   AprgitProjectConfig,
   AprgitProjectSummary
@@ -185,6 +186,16 @@ export async function fetchAprgitDeployRun(projectId: string): Promise<AprgitWor
   if (!res.ok) return null;
   const data = await res.json().catch(() => null);
   return data?.success ? (data.run || null) : null;
+}
+
+export async function fetchAprgitDeployLogs(projectId: string): Promise<AprgitDeployLogSnapshot> {
+  const res = await fetch(`/api/aprgit/deploy?projectId=${encodeURIComponent(projectId)}&logs=1`, {
+    cache: "no-store",
+    headers: getAprgitHeaders()
+  });
+  const data = await parseAprgitJson(res);
+  if (!res.ok || !data.success) throw new Error(data.error || "Error al consultar logs de subida");
+  return { repo: data.repo || "", run: data.run || null, reason: data.reason };
 }
 
 export async function markApprovedChangesUploaded(projectId: string): Promise<AprgitChangeItem[]> {

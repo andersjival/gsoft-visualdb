@@ -20,6 +20,7 @@ import { AprgitProjectConfigModal } from "./modals/AprgitProjectConfigModal";
 import { AprgitChangeModal } from "./modals/AprgitChangeModal";
 import { AprgitApiModal } from "./modals/AprgitApiModal";
 import { AprgitGeminiRulesModal } from "./modals/AprgitGeminiRulesModal";
+import { AprgitDeployLogModal } from "./modals/AprgitDeployLogModal";
 
 interface AprgitWorkspaceProps {
   userName: string | null;
@@ -36,6 +37,7 @@ export const AprgitWorkspace: React.FC<AprgitWorkspaceProps> = ({
   );
   const [activeName, setActiveName] = useState(() => resolveUserDisplayName(activeEmail));
   const [rejectItem, setRejectItem] = useState<AprgitChangeItem | null>(null);
+  const [logItem, setLogItem] = useState<AprgitChangeItem | null>(null);
   const [batchCount, setBatchCount] = useState<number | null>(null);
   const [projectModal, setProjectModal] = useState<{ open: boolean; editing: AprgitProjectSummary | null }>({ open: false, editing: null });
   const [isChangeModalOpen, setIsChangeModalOpen] = useState(false);
@@ -122,12 +124,14 @@ export const AprgitWorkspace: React.FC<AprgitWorkspaceProps> = ({
             onMarkAllUploaded={a.handleMarkAllUploaded}
             onSetStatus={(id, s) => a.handleSetStatus(id, s)}
             onRequestReject={(item) => setRejectItem(item)}
+            onViewLog={(item) => setLogItem(item)}
             onDeleteChange={a.handleDeleteChange}
           />
         )}
       </main>
 
       <AprgitRejectModal item={rejectItem} onClose={() => setRejectItem(null)} onConfirm={(comment) => a.handleSetStatus(rejectItem!.id, "rejected", comment)} />
+      <AprgitDeployLogModal projectId={a.selectedProjectId} item={logItem} onClose={() => setLogItem(null)} />
       <AprgitBatchConfirmModal count={batchCount} onClose={() => setBatchCount(null)} onConfirm={a.handleApproveAllReviewed} />
       <AprgitProjectConfigModal isOpen={projectModal.open} editing={projectModal.editing} onClose={() => setProjectModal({ open: false, editing: null })} onSave={a.handleSaveProject} />
       <AprgitChangeModal isOpen={isChangeModalOpen} defaultBranch={a.selectedProject?.config.previewBranch} onClose={() => setIsChangeModalOpen(false)} onCreate={a.handleAddChange} />

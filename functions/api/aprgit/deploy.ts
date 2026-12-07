@@ -1,5 +1,5 @@
 import { aprgitCorsHeaders, aprgitJson, authorizeAprgit } from "../_aprgitStore";
-import { fetchLatestWorkflowRun, triggerGithubDeployForProject } from "../_aprgitDeploy";
+import { fetchDeployLogSnapshot, fetchLatestWorkflowRun, triggerGithubDeployForProject } from "../_aprgitDeploy";
 
 export const onRequestOptions = async () => new Response(null, { status: 204, headers: aprgitCorsHeaders() });
 
@@ -9,6 +9,10 @@ export const onRequestGet = async (context: any) => {
     const url = new URL(context.request.url);
     const projectId = String(url.searchParams.get("projectId") || "").trim();
     if (!projectId) return aprgitJson({ success: false, error: "projectId es requerido" }, 400);
+    if (url.searchParams.get("logs") === "1") {
+      const snapshot = await fetchDeployLogSnapshot(projectId, context.env);
+      return aprgitJson({ success: true, ...snapshot });
+    }
     const run = await fetchLatestWorkflowRun(projectId, context.env);
     return aprgitJson({ success: true, run });
   } catch (err: any) {

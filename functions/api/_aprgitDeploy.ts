@@ -8,6 +8,25 @@ export interface AprgitDeployTriggerResult {
   reason?: string;
 }
 
+export interface AprgitWorkflowStep {
+  number: number;
+  name: string;
+  status: string;
+  conclusion: string | null;
+  startedAt?: string;
+  completedAt?: string;
+}
+
+export interface AprgitWorkflowJob {
+  id: number;
+  name: string;
+  status: string;
+  conclusion: string | null;
+  startedAt?: string;
+  completedAt?: string;
+  steps: AprgitWorkflowStep[];
+}
+
 export interface AprgitWorkflowRunStatus {
   id?: number;
   status: string;
@@ -17,6 +36,14 @@ export interface AprgitWorkflowRunStatus {
   createdAt?: string;
   updatedAt?: string;
   failedStep?: string;
+  jobs?: AprgitWorkflowJob[];
+  logText?: string;
+}
+
+export interface AprgitDeployLogSnapshot {
+  repo: string;
+  run: AprgitWorkflowRunStatus | null;
+  reason?: string;
 }
 
 const ghHeaders = (githubToken: string) => ({
@@ -87,6 +114,101 @@ export async function fetchLatestWorkflowRun(
     createdAt: run.created_at ? String(run.created_at) : undefined,
     updatedAt: run.updated_at ? String(run.updated_at) : undefined,
     ...(failedStep ? { failedStep } : {})
+  };
+}
+
+const stripAnsi = (raw: string) => raw.replace(/\x1b\[[0-9;]*[A-Za-z]/g, "");
+
+async function fetchJobLogTail(repo: string, jobId: number, githubToken: string): Promise<string | undefined> {
+  const res = await fetch(`https://api.github.com/repos/${repo}/actions/jobs/${jobId}/logs`, {
+    headers: ghHeaders(githubToken),
+    redirect: "manual"
+  }).catch(() => null);
+  if (!res) return undefined;
+  let text = "";
+  if (res.status === 301 || res.status === 302) {
+    const loc = res.headers.get("location");
+    if (!loc) return undefined;
+    const blobRes = await fetch(loc).catch(() => null);
+    if (!blobRes?.ok) return undefined;
+    text = await blobRes.text().catch(() => "");
+  } else if (res.ok) {
+    text = await res.text().catch(() => "");
+  }
+  if (!text) return undefined;
+  const clean = stripAnsi(text);
+  const lines = clean.split(/\r?\n/);
+  const tail = lines.slice(-220).join("\n");
+  return tail.length > 16000 ? tail.slice(-16000) : tail;
+}
+
+export async function fetchDeployLogSnapshot(
+  projectId: string,
+  env?: Record<string, any>
+): Promise<AprgitDeployLogSnapshot> {
+  const githubToken = String(env?.GITHUB_TOKEN || "").trim();
+  const repo = await resolveProjectGithubRepo(projectId, env);
+  if (!githubToken) return { repo, run: null, reason: "Falta GITHUB_TOKEN en Cloudflare Pages" };
+  if (!repo || !repo.includes("/")) return { repo, run: null, reason: "Sin repo GitHub configurado en Entornos" };
+
+  const res = await fetch(
+    `https://api.github.com/repos/${repo}/actions/workflows/aprgit-deploy.yml/runs?per_page=5`,
+    { headers: ghHeaders(githubToken) }
+  ).catch(() => null);
+  if (!res || !res.ok) return { repo, run: null, reason: `No se pudo consultar GitHub (${res?.status || "red"})` };
+
+  const data: any = await res.json().catch(() => ({}));
+  const runs = Array.isArray(data?.workflow_runs) ? data.workflow_runs : [];
+  const run =
+    runs.find((r: any) => ["queued", "in_progress", "waiting", "pending"].includes(String(r?.status || ""))) ||
+    runs[0];
+  if (!run) return { repo, run: null, reason: "Aún no hay corridas registradas en aprgit-deploy.yml" };
+
+  const jobsRes = await fetch(
+    `https://api.github.com/repos/${repo}/actions/runs/${run.id}/jobs?per_page=5`,
+    { headers: ghHeaders(githubToken) }
+  ).catch(() => null);
+  const jobsData: any = jobsRes?.ok ? await jobsRes.json().catch(() => ({})) : {};
+  const rawJobs = Array.isArray(jobsData?.jobs) ? jobsData.jobs : [];
+  const jobs: AprgitWorkflowJob[] = rawJobs.map((j: any) => ({
+    id: Number(j.id || 0),
+    name: String(j.name || "deploy"),
+    status: String(j.status || ""),
+    conclusion: j.conclusion ? String(j.conclusion) : null,
+    startedAt: j.started_at ? String(j.started_at) : undefined,
+    completedAt: j.completed_at ? String(j.completed_at) : undefined,
+    steps: Array.isArray(j.steps)
+      ? j.steps.map((s: any) => ({
+          number: Number(s.number || 0),
+          name: String(s.name || ""),
+          status: String(s.status || ""),
+          conclusion: s.conclusion ? String(s.conclusion) : null,
+          startedAt: s.started_at ? String(s.started_at) : undefined,
+          completedAt: s.completed_at ? String(s.completed_at) : undefined
+        }))
+      : []
+  }));
+
+  const targetJob = jobs.find((j) => j.status === "completed") || jobs[0];
+  const logText = targetJob?.status === "completed" && targetJob.id
+    ? await fetchJobLogTail(repo, targetJob.id, githubToken)
+    : undefined;
+
+  const failedStep = jobs.flatMap((j) => j.steps).find((s) => s.conclusion === "failure")?.name;
+  return {
+    repo,
+    run: {
+      id: Number(run.id || 0) || undefined,
+      status: String(run.status || ""),
+      conclusion: run.conclusion ? String(run.conclusion) : null,
+      htmlUrl: run.html_url ? String(run.html_url) : undefined,
+      runNumber: Number(run.run_number || 0) || undefined,
+      createdAt: run.created_at ? String(run.created_at) : undefined,
+      updatedAt: run.updated_at ? String(run.updated_at) : undefined,
+      ...(failedStep ? { failedStep } : {}),
+      jobs,
+      ...(logText ? { logText } : {})
+    }
   };
 }
 

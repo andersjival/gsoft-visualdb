@@ -16,14 +16,14 @@ git add -A; git commit -m "feat: actualización visualdb"; git push origin main
 > [!CAUTION] Blindaje Anti-Despliegue Cruzado
 > En este directorio (`GSOFT-VISUALDB`) el ÚNICO proyecto permitido de Cloudflare Pages es `gsoft-visualdb`. Queda estrictamente prohibido ejecutar comandos con `--project-name=byfiocr` o cualquier otro proyecto ajeno desde esta carpeta. El script `npm run deploy:live` contiene validación atómica que previene cualquier ejecución en carpetas equivocadas.
 
-## 🔗 Regla Obligatoria de Cola Única y Ramas Aisladas en Aprgit (`pw/<slug>` -> `v2`/`r2`/`vr2`)
-Para proyectos gestionados por Aprgit (`aprgit-deploy.yml`), cada cambio nuevo debe partir limpio desde `origin/main` en una rama aislada `pw/<slug>` (prohibido apilar commits encima de otros cambios `pending` en `pw` y prohibido hacer `git push origin main` directo desde local mientras Aprgit esté en curso):
-- **Revisión humana en preview (`pw`):** Desplegar preview (`npm run deploy:pw`), subir la rama aislada (`git push -u origin HEAD:pw/<slug>`) y registrar:
+## 🔗 Regla Obligatoria de Cola Única y Ramas Aisladas en Aprgit (`pw-<slug>` -> `v2`/`r2`/`vr2`)
+Para proyectos gestionados por Aprgit (`aprgit-deploy.yml`), cada cambio nuevo debe partir limpio desde `origin/main` en una rama aislada `pw-<slug>` (ej. `pw-horario-caja`; nunca `pw/<slug>` porque Git bloquea subrutas bajo `refs/heads/pw`, prohibido apilar commits encima de otros cambios `pending` en `pw` y prohibido hacer `git push origin main` directo desde local mientras Aprgit esté en curso):
+- **Revisión humana en preview (`pw`):** Desplegar preview (`npm run deploy:pw`), subir la rama aislada (`git push -u origin HEAD:pw-<slug>`) y registrar:
   ```powershell
-  node C:\Users\User\.gemini\scripts\aprgit-cli.cjs add-change --project "<Proyecto>" --title "<Resumen claro>" --sha "<SHA>" --branch pw/<slug>
+  node C:\Users\User\.gemini\scripts\aprgit-cli.cjs add-change --project "<Proyecto>" --title "<Resumen claro>" --sha "<SHA>" --branch pw-<slug>
   ```
-- **Envío directo a `v2`, `r2` o `vr2` pedido por el usuario:** Pasarlo por su rama aislada `pw/<slug>` con auto-aprobación trazada al agente para que entre en la cola única de GitHub Actions (`aprgit-deploy`), fusionando únicamente esa rama/commit sin arrastrar `pending` de otros chats:
+- **Envío directo a `v2`, `r2` o `vr2` pedido por el usuario:** Pasarlo por su rama aislada `pw-<slug>` con auto-aprobación trazada al agente para que entre en la cola única de GitHub Actions (`aprgit-deploy`), fusionando únicamente esa rama/commit sin arrastrar `pending` de otros chats:
   ```powershell
-  node C:\Users\User\.gemini\scripts\aprgit-cli.cjs add-change --project "<Proyecto>" --title "<Resumen claro>" --sha "<SHA>" --branch pw/<slug> --target <v2|r2|vr2> --auto-approve --agent "Antigravity"
+  node C:\Users\User\.gemini\scripts\aprgit-cli.cjs add-change --project "<Proyecto>" --title "<Resumen claro>" --sha "<SHA>" --branch pw-<slug> --target <v2|r2|vr2> --auto-approve --agent "Antigravity"
   ```
-- **Aislamiento en `aprgit-deploy.yml`:** El workflow debe fusionar únicamente `c.branch` (si es `pw/<slug>`) o hacer `git cherry-pick` de `c.commitSha` de los ítems `approved`, y limpiar las ramas `pw/*` ya publicadas tras empujar `main`.
+- **Aislamiento en `aprgit-deploy.yml`:** El workflow debe fusionar únicamente `c.branch` (si es `pw-<slug>`) o hacer `git cherry-pick` de `c.commitSha` de los ítems `approved`, y limpiar las ramas `pw-*` ya publicadas tras empujar `main`.

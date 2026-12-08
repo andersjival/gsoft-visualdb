@@ -18,6 +18,7 @@ import {
   AprgitDeployTarget
 } from "../_aprgitStore";
 import { triggerGithubDeployForProject } from "../_aprgitDeploy";
+import { reconcileApprovedChangesWithGithub } from "../_aprgitReconcile";
 
 export const onRequestOptions = async () => new Response(null, { status: 204, headers: aprgitCorsHeaders() });
 
@@ -38,10 +39,13 @@ export const onRequestGet = async (context: any) => {
       : visualProjects.find((p) => p.name.trim().toLowerCase() === projectNameParam);
     if (!proj) return aprgitJson({ success: false, error: "Proyecto no encontrado" }, 404);
 
-    const [items, metaMap] = await Promise.all([
+    const [rawItems, metaMap] = await Promise.all([
       getAprgitChanges(proj.id, context.env),
       getAprgitProjectsMeta(context.env)
     ]);
+    const items = !statusFilter
+      ? await reconcileApprovedChangesWithGithub(proj.id, rawItems, context.env).catch(() => rawItems)
+      : rawItems;
     const filtered = statusFilter ? items.filter((i) => i.status === statusFilter) : items;
     const config = metaMap[proj.id] || buildDefaultProjectConfig(proj);
 

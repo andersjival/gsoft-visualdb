@@ -268,14 +268,31 @@ export async function triggerGithubDeployForProject(
     return { triggered: false, reason: "Sin repo GitHub configurado" };
   }
 
-  // Evitar cancelar corridas en cola recientes cuando el usuario aprueba varios cambios seguidos
+  // Evitar cancelar corridas en cola recientes; limpiar colas estancadas (>10 min) que bloquean concurrency
   const runsRes = await fetch(
-    `https://api.github.com/repos/${repo}/actions/workflows/aprgit-deploy.yml/runs?per_page=5`,
+    `https://api.github.com/repos/${repo}/actions/workflows/aprgit-deploy.yml/runs?per_page=8`,
     { headers: ghHeaders(githubToken) }
   ).catch(() => null);
   if (runsRes?.ok) {
     const runsData: any = await runsRes.json().catch(() => ({}));
     const runs = Array.isArray(runsData?.workflow_runs) ? runsData.workflow_runs : [];
+    const staleRuns = runs.filter((r: any) => isRunStaleQueue(r) && r?.id);
+    if (staleRuns.length > 0) {
+      await Promise.all(
+        staleRuns.map(async (sr: any) => {
+          const cRes = await fetch(`https://api.github.com/repos/${repo}/actions/runs/${sr.id}/cancel`, {
+            method: "POST",
+            headers: ghHeaders(githubToken)
+          }).catch(() => null);
+          if (!cRes?.ok) {
+            await fetch(`https://api.github.com/repos/${repo}/actions/runs/${sr.id}/force-cancel`, {
+              method: "POST",
+              headers: ghHeaders(githubToken)
+            }).catch(() => null);
+          }
+        })
+      );
+    }
     const queuedRun = runs.find(
       (r: any) => ["queued", "waiting", "pending"].includes(String(r?.status || "")) && !isRunStaleQueue(r)
     );

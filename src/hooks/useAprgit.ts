@@ -252,10 +252,7 @@ export function useAprgit() {
         });
         scheduleOptimisticDeployWatch(res.deploy);
       } else if (status === "approved" && res.deploy && !res.deploy.triggered) {
-        setNotice({
-          message: `Aprobado y guardado (${res.deploy.reason || "sin deploy automático"}).`,
-          sticky: true
-        });
+        setError(`Aprobado en el panel, pero GitHub no inició el deploy: ${res.deploy.reason || "sin configuración automática"}`);
       } else {
         setNotice({ message: STATUS_NOTICE[status] });
       }

@@ -49,9 +49,22 @@ export function shouldKeepOptimisticRun(
 ): boolean {
   if (!prevRun?.optimistic || !prevRun.createdAt) return false;
   const optMs = Date.parse(prevRun.createdAt);
-  if (Number.isNaN(optMs) || Date.now() - optMs > 12000) return false;
+  if (Number.isNaN(optMs) || Date.now() - optMs > 20000) return false;
   if (!fetchedRun) return true;
   if (isAprgitRunActive(fetchedRun)) return false;
+  if (fetchedRun.staleQueue) return true;
   const runMs = Date.parse(fetchedRun.createdAt || fetchedRun.updatedAt || "");
   return !Number.isNaN(runMs) && runMs < optMs - 3000;
+}
+
+export function formatDeployAge(iso?: string): string {
+  if (!iso) return "";
+  const ts = Date.parse(iso);
+  if (Number.isNaN(ts)) return "";
+  const sec = Math.max(0, Math.round((Date.now() - ts) / 1000));
+  if (sec < 60) return `hace ${sec}s`;
+  const min = Math.round(sec / 60);
+  if (min < 60) return `hace ${min}m`;
+  const hrs = Math.round(min / 60);
+  return hrs < 24 ? `hace ${hrs}h` : new Date(ts).toLocaleString();
 }

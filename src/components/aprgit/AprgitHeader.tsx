@@ -1,10 +1,14 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { GitBranch, Database, LogOut, Mail, Settings } from "lucide-react";
+import { AprgitNotificationBell } from "./AprgitNotificationBell";
+import { useAprgitNotifications } from "../../hooks/useAprgitNotifications";
 
 interface AprgitHeaderProps {
   activeEmail: string;
   activeName: string;
   userName: string | null;
+  syncKey?: string;
+  onSelectProject: (projectId: string) => void;
   onSaveIdentity: (email: string, name: string) => void;
   onSwitchToVisualDb: () => void;
   onOpenRules: () => void;
@@ -12,8 +16,12 @@ interface AprgitHeaderProps {
 }
 
 export const AprgitHeader: React.FC<AprgitHeaderProps> = ({
-  activeEmail, activeName, userName, onSaveIdentity, onSwitchToVisualDb, onOpenRules, onLogout
+  activeEmail, activeName, userName, syncKey, onSelectProject, onSaveIdentity, onSwitchToVisualDb, onOpenRules, onLogout
 }) => {
+  const notif = useAprgitNotifications({ activeEmail, activeName, onSelectProject });
+  useEffect(() => {
+    if (syncKey) void notif.syncNotifications();
+  }, [syncKey]);
   const [editing, setEditing] = useState(false);
   const [draftEmail, setDraftEmail] = useState("");
   const [draftName, setDraftName] = useState("");
@@ -74,6 +82,20 @@ export const AprgitHeader: React.FC<AprgitHeaderProps> = ({
           <button type="button" onClick={onSwitchToVisualDb} className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#202020] hover:bg-[#282828] text-[#3ecf8e] border border-[#2f2f2f] cursor-pointer">
             <Database className="w-3.5 h-3.5" /><span>BD-Visual</span>
           </button>
+          <AprgitNotificationBell
+            permission={notif.permission}
+            pushSubscribed={notif.pushSubscribed}
+            notifications={notif.notifications}
+            unreadCount={notif.unreadCount}
+            busy={notif.busy}
+            error={notif.error}
+            onClearError={() => notif.setError(null)}
+            onEnable={notif.enableNotifications}
+            onDisable={notif.disableNotifications}
+            onSendTest={notif.sendTestNotification}
+            onMarkAllRead={notif.markAllRead}
+            onSelectNotification={(item) => { if (item.projectId) onSelectProject(item.projectId); }}
+          />
           <button
             type="button"
             onClick={onOpenRules}

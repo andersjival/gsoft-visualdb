@@ -182,13 +182,13 @@ async function ensureSchema(env?: Record<string, any>): Promise<void> {
   return schemaPromise;
 }
 
-async function getSetting(key: string, env?: Record<string, any>): Promise<string | null> {
+export async function getSetting(key: string, env?: Record<string, any>): Promise<string | null> {
   await ensureSchema(env);
   const res = await runD1Sql(APRGIT_D1_DATABASE_ID, `SELECT value FROM aprgit_settings WHERE key = ? LIMIT 1`, [key], env, "george");
   return res.results?.[0]?.value ?? null;
 }
 
-async function setSetting(key: string, value: string, env?: Record<string, any>): Promise<void> {
+export async function setSetting(key: string, value: string, env?: Record<string, any>): Promise<void> {
   await ensureSchema(env);
   const now = new Date().toISOString();
   await runD1Sql(

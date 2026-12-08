@@ -6,6 +6,7 @@ import {
   getVisualProjects,
   markChangesUploadedD1
 } from "./_aprgitStore";
+import { notifyAprgitChanges, runAprgitBackground } from "./_aprgitNotify";
 
 const ghHeaders = (githubToken: string) => ({
   Authorization: `Bearer ${githubToken}`,
@@ -41,7 +42,8 @@ interface MainCommitSummary {
 export async function reconcileApprovedChangesWithGithub(
   projectId: string,
   items: AprgitChangeItem[],
-  env?: Record<string, any>
+  env?: Record<string, any>,
+  context?: any
 ): Promise<AprgitChangeItem[]> {
   const approved = items.filter((c) => c.status === "approved");
   if (approved.length === 0) return items;
@@ -137,8 +139,18 @@ export async function reconcileApprovedChangesWithGithub(
 
   if (matchesBySha.size === 0) return items;
 
+  const newlyUploadedIds = new Set<string>();
   for (const [prodSha, ids] of matchesBySha.entries()) {
+    ids.forEach((id) => newlyUploadedIds.add(id));
     await markChangesUploadedD1(projectId, ids, prodSha || undefined, "github-sync", undefined, env);
   }
-  return getAprgitChanges(projectId, env);
+  const updated = await getAprgitChanges(projectId, env);
+  const uploadedItems = updated.filter((c) => newlyUploadedIds.has(c.id) && c.status === "uploaded");
+  if (uploadedItems.length > 0) {
+    await runAprgitBackground(
+      context,
+      notifyAprgitChanges({ projectId, changes: uploadedItems, eventType: "uploaded" }, env)
+    );
+  }
+  return updated;
 }

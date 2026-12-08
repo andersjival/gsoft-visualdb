@@ -19,6 +19,7 @@ import {
 } from "../_aprgitStore";
 import { triggerGithubDeployForProject } from "../_aprgitDeploy";
 import { reconcileApprovedChangesWithGithub } from "../_aprgitReconcile";
+import { notifyAprgitChanges, runAprgitBackground } from "../_aprgitNotify";
 
 export const onRequestOptions = async () => new Response(null, { status: 204, headers: aprgitCorsHeaders() });
 
@@ -44,7 +45,7 @@ export const onRequestGet = async (context: any) => {
       getAprgitProjectsMeta(context.env)
     ]);
     const items = !statusFilter
-      ? await reconcileApprovedChangesWithGithub(proj.id, rawItems, context.env).catch(() => rawItems)
+      ? await reconcileApprovedChangesWithGithub(proj.id, rawItems, context.env, context).catch(() => rawItems)
       : rawItems;
     const filtered = statusFilter ? items.filter((i) => i.status === statusFilter) : items;
     const config = metaMap[proj.id] || buildDefaultProjectConfig(proj);
@@ -78,8 +79,22 @@ export const onRequestPost = async (context: any) => {
     if (body.action === "mark-uploaded") {
       const targetIds = Array.isArray(body.ids) ? body.ids.map((v: any) => String(v)) : null;
       const uploadedSha = body.uploadedCommitSha ? String(body.uploadedCommitSha).trim() : undefined;
+      const prev = await getAprgitChanges(projectId, context.env);
+      const targetSet = targetIds ? new Set(targetIds) : null;
+      const candidateIds = new Set(
+        prev
+          .filter((c) => c.status !== "uploaded" && (targetSet ? targetSet.has(c.id) : c.status === "approved"))
+          .map((c) => c.id)
+      );
       const updatedCount = await markChangesUploadedD1(projectId, targetIds, uploadedSha, actorEmail, clientTimestamp, context.env);
       const next = await getAprgitChanges(projectId, context.env);
+      const newlyUploaded = next.filter((c) => candidateIds.has(c.id) && c.status === "uploaded");
+      if (newlyUploaded.length > 0) {
+        await runAprgitBackground(
+          context,
+          notifyAprgitChanges({ projectId, changes: newlyUploaded, eventType: "uploaded", shaOverride: uploadedSha }, context.env)
+        );
+      }
       return aprgitJson({ success: true, updatedCount, changes: next });
     }
 
@@ -129,6 +144,10 @@ export const onRequestPost = async (context: any) => {
     };
     await insertAprgitChange(newItem, context.env);
     const next = await getAprgitChanges(projectId, context.env);
+    await runAprgitBackground(
+      context,
+      notifyAprgitChanges({ projectId, changes: [newItem], eventType: "created" }, context.env)
+    );
     const deploy = autoApprove
       ? await triggerGithubDeployForProject(projectId, context.env, newItem).catch((e: any) => ({ triggered: false, reason: e.message }))
       : undefined;
@@ -174,6 +193,12 @@ export const onRequestPatch = async (context: any) => {
 
     if (!updatedItem) return aprgitJson({ success: false, error: "Cambio no encontrado" }, 404);
     const next = await getAprgitChanges(projectId, context.env);
+    if (status === "uploaded") {
+      await runAprgitBackground(
+        context,
+        notifyAprgitChanges({ projectId, changes: [updatedItem], eventType: "uploaded" }, context.env)
+      );
+    }
     const deploy = status === "approved"
       ? await triggerGithubDeployForProject(projectId, context.env, updatedItem).catch((e: any) => ({ triggered: false, reason: e.message }))
       : undefined;

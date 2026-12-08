@@ -43,6 +43,8 @@ export const AprgitWorkspace: React.FC<AprgitWorkspaceProps> = ({
   const [isChangeModalOpen, setIsChangeModalOpen] = useState(false);
   const [isApiModalOpen, setIsApiModalOpen] = useState(false);
   const [isRulesModalOpen, setIsRulesModalOpen] = useState(false);
+  const uploadedCount = a.changes.filter((c) => c.status === "uploaded").length;
+  const notifSyncKey = a.changes.length ? `${a.changes.length}:${uploadedCount}` : "";
 
   useEffect(() => {
     resolveConnectedUserEmail(userName && userName.includes("@") ? userName : undefined).then((email) => {
@@ -66,7 +68,7 @@ export const AprgitWorkspace: React.FC<AprgitWorkspaceProps> = ({
 
   return (
     <div className="min-h-screen bg-[#121212] text-neutral-100 flex flex-col">
-      <AprgitHeader activeEmail={activeEmail} activeName={activeName} userName={userName} onSaveIdentity={handleSaveIdentity} onSwitchToVisualDb={onSwitchToVisualDb} onOpenRules={() => setIsRulesModalOpen(true)} onLogout={onLogout} />
+      <AprgitHeader activeEmail={activeEmail} activeName={activeName} userName={userName} syncKey={notifSyncKey} onSelectProject={a.openProject} onSaveIdentity={handleSaveIdentity} onSwitchToVisualDb={onSwitchToVisualDb} onOpenRules={() => setIsRulesModalOpen(true)} onLogout={onLogout} />
 
       {a.notice && (
         <div className="sticky top-14 z-20 max-w-5xl mx-auto w-full px-4 sm:px-6 pt-3">
@@ -85,13 +87,7 @@ export const AprgitWorkspace: React.FC<AprgitWorkspaceProps> = ({
       )}
 
       {a.selectedProject && (
-        <AprgitDeployStatusBanner
-          deployRun={a.deployRun}
-          approvedCount={a.changes.filter((c) => c.status === "approved").length}
-          stalledWithApproved={a.stalledWithApproved}
-          loading={a.loading}
-          onRetryDeploy={a.handleTriggerDeploy}
-        />
+        <AprgitDeployStatusBanner deployRun={a.deployRun} approvedCount={a.changes.filter((c) => c.status === "approved").length} stalledWithApproved={a.stalledWithApproved} loading={a.loading} onRetryDeploy={a.handleTriggerDeploy} />
       )}
 
       {a.error && (

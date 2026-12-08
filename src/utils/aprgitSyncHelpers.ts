@@ -4,7 +4,7 @@ import { AprgitWorkflowRunInfo } from "../services/aprgitApi";
 const ACTIVE_RUN_STATUSES = new Set(["queued", "in_progress", "waiting", "pending"]);
 
 export function isAprgitRunActive(run: AprgitWorkflowRunInfo | null | undefined): boolean {
-  return Boolean(run && ACTIVE_RUN_STATUSES.has(run.status));
+  return Boolean(run && !run.staleQueue && ACTIVE_RUN_STATUSES.has(run.status));
 }
 
 export function computeAprgitCounts(changes: AprgitChangeItem[]): AprgitProjectSummary["counts"] {

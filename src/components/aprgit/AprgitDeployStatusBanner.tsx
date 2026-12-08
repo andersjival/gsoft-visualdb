@@ -21,20 +21,22 @@ export const AprgitDeployStatusBanner: React.FC<AprgitDeployStatusBannerProps> =
   const [dismissedKey, setDismissedKey] = useState<string | null>(null);
   if (!deployRun) return null;
 
+  const runLabel = deployRun.displayTitle || (deployRun.runNumber ? `#${deployRun.runNumber}` : "despliegue");
+
   if (isAprgitRunActive(deployRun)) {
     return (
       <div className="max-w-5xl mx-auto w-full px-4 sm:px-6 pt-3">
         <div className="px-3.5 py-2 rounded-xl bg-sky-950/50 border border-sky-500/40 text-xs text-sky-100 flex items-center justify-between gap-2">
-          <span className="flex items-center gap-2">
-            <RefreshCw className="w-3.5 h-3.5 text-sky-400 animate-spin" />
-            <span>
+          <span className="flex items-center gap-2 min-w-0">
+            <RefreshCw className="w-3.5 h-3.5 text-sky-400 animate-spin shrink-0" />
+            <span className="truncate">
               {deployRun.status === "in_progress"
-                ? `GitHub Actions desplegando corrida #${deployRun.runNumber || ""} en vivo...`
-                : "GitHub Actions en cola para desplegar a producción..."}
+                ? `GitHub Actions desplegando (${runLabel}) en vivo...`
+                : `GitHub Actions en cola (${runLabel}) para desplegar a producción...`}
             </span>
           </span>
           {deployRun.htmlUrl && (
-            <a href={deployRun.htmlUrl} target="_blank" rel="noopener noreferrer" className="text-sky-300 hover:text-white underline font-medium">
+            <a href={deployRun.htmlUrl} target="_blank" rel="noopener noreferrer" className="text-sky-300 hover:text-white underline font-medium shrink-0">
               Ver log
             </a>
           )}
@@ -44,10 +46,11 @@ export const AprgitDeployStatusBanner: React.FC<AprgitDeployStatusBannerProps> =
   }
 
   const isFailed = deployRun.status === "completed" && deployRun.conclusion && deployRun.conclusion !== "success";
-  const runKey = `${deployRun.runNumber || ""}:${deployRun.updatedAt || ""}:${deployRun.conclusion || ""}:${stalledWithApproved ? "stalled" : ""}`;
-  if ((!isFailed && !stalledWithApproved) || dismissedKey === runKey) return null;
+  const isStaleQueue = Boolean(deployRun.staleQueue && approvedCount > 0);
+  const runKey = `${deployRun.runNumber || ""}:${deployRun.updatedAt || ""}:${deployRun.conclusion || ""}:${stalledWithApproved ? "stalled" : ""}:${isStaleQueue ? "stale" : ""}`;
+  if ((!isFailed && !stalledWithApproved && !isStaleQueue) || dismissedKey === runKey) return null;
 
-  const isAmber = !isFailed && stalledWithApproved;
+  const isAmber = !isFailed && (stalledWithApproved || isStaleQueue);
   const wrapCls = isAmber
     ? "bg-amber-950/60 border-amber-500/60 text-amber-100"
     : "bg-rose-950/60 border-rose-500/60 text-rose-100";
@@ -58,9 +61,11 @@ export const AprgitDeployStatusBanner: React.FC<AprgitDeployStatusBannerProps> =
         <div className="flex items-center gap-2 flex-wrap">
           <AlertTriangle className={`w-4 h-4 shrink-0 ${isAmber ? "text-amber-400" : "text-rose-400"}`} />
           <span className="font-semibold">
-            {isAmber
-              ? `GitHub Actions terminó corrida #${deployRun.runNumber || ""} sin marcar ${approvedCount} cambio(s) como Subido (revisa rama pw-* o aprgit-deploy.yml).`
-              : `Falló el despliegue ${deployRun.runNumber ? `#${deployRun.runNumber}` : ""} en GitHub Actions (${deployRun.conclusion})`}
+            {isStaleQueue
+              ? `GitHub Actions lleva >10 min en cola (${runLabel}); posible caída de GitHub. Reintenta o usa ship:vr2.`
+              : isAmber
+                ? `GitHub Actions terminó (${runLabel}) sin marcar ${approvedCount} cambio(s) como Subido (revisa rama pw-* o aprgit-deploy.yml).`
+                : `Falló el despliegue (${runLabel}) en GitHub Actions (${deployRun.conclusion})`}
           </span>
           {deployRun.failedStep && (
             <span className="px-2 py-0.5 rounded bg-rose-900/70 border border-rose-700/60 font-mono text-[11px] text-rose-200">

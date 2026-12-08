@@ -18,6 +18,7 @@ export const AprgitDeployLogModal: React.FC<AprgitDeployLogModalProps> = ({ proj
   const actionsUrl = run?.htmlUrl || (snapshot?.repo ? `https://github.com/${snapshot.repo}/actions` : "");
   const isFailed = run?.status === "completed" && run.conclusion && run.conclusion !== "success";
   const isDoneOk = run?.status === "completed" && run.conclusion === "success";
+  const isStaleQueue = Boolean(run?.staleQueue);
 
   return (
     <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4" onClick={onClose}>
@@ -43,10 +44,14 @@ export const AprgitDeployLogModal: React.FC<AprgitDeployLogModalProps> = ({ proj
 
         <div className="px-5 py-2.5 bg-[#131313] border-b border-[#242424] flex flex-wrap items-center justify-between gap-2 text-xs">
           <div className="flex items-center gap-2 flex-wrap">
-            {isLive ? (
+            {isLive && !isStaleQueue ? (
               <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-cyan-950/70 text-cyan-300 border border-cyan-600/50 font-semibold">
                 <RefreshCw className="w-3 h-3 animate-spin" />
                 {run?.status === "in_progress" ? "Subiendo en vivo..." : "En cola / esperando runner..."}
+              </span>
+            ) : isStaleQueue ? (
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-950/70 text-amber-300 border border-amber-700/60 font-semibold">
+                <Clock className="w-3 h-3" /> En cola &gt;10 min (posible caída de GitHub)
               </span>
             ) : isDoneOk ? (
               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-950/70 text-emerald-300 border border-emerald-700/60 font-semibold">

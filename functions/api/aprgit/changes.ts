@@ -126,7 +126,7 @@ export const onRequestPost = async (context: any) => {
     await insertAprgitChange(newItem, context.env);
     const next = await getAprgitChanges(projectId, context.env);
     const deploy = autoApprove
-      ? await triggerGithubDeployForProject(projectId, context.env).catch((e: any) => ({ triggered: false, reason: e.message }))
+      ? await triggerGithubDeployForProject(projectId, context.env, newItem).catch((e: any) => ({ triggered: false, reason: e.message }))
       : undefined;
     return aprgitJson({ success: true, change: newItem, changes: next, ...(deploy ? { deploy } : {}) });
   } catch (err: any) {
@@ -171,7 +171,7 @@ export const onRequestPatch = async (context: any) => {
     if (!updatedItem) return aprgitJson({ success: false, error: "Cambio no encontrado" }, 404);
     const next = await getAprgitChanges(projectId, context.env);
     const deploy = status === "approved"
-      ? await triggerGithubDeployForProject(projectId, context.env).catch((e: any) => ({ triggered: false, reason: e.message }))
+      ? await triggerGithubDeployForProject(projectId, context.env, updatedItem).catch((e: any) => ({ triggered: false, reason: e.message }))
       : undefined;
     return aprgitJson({ success: true, change: updatedItem, changes: next, ...(deploy ? { deploy } : {}) });
   } catch (err: any) {

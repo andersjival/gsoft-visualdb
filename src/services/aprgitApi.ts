@@ -23,6 +23,8 @@ export interface AprgitWorkflowRunInfo {
   conclusion: string | null;
   htmlUrl?: string;
   runNumber?: number;
+  displayTitle?: string;
+  staleQueue?: boolean;
   createdAt?: string;
   updatedAt?: string;
   failedStep?: string;

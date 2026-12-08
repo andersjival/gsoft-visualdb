@@ -1,4 +1,4 @@
-import { buildDefaultProjectConfig, getAprgitProjectsMeta, getVisualProjects } from "./_aprgitStore";
+import { AprgitChangeItem, buildDefaultProjectConfig, getAprgitChanges, getAprgitProjectsMeta, getVisualProjects } from "./_aprgitStore";
 
 export interface AprgitDeployTriggerResult {
   triggered: boolean;
@@ -33,6 +33,8 @@ export interface AprgitWorkflowRunStatus {
   conclusion: string | null;
   htmlUrl?: string;
   runNumber?: number;
+  displayTitle?: string;
+  staleQueue?: boolean;
   createdAt?: string;
   updatedAt?: string;
   failedStep?: string;
@@ -66,6 +68,23 @@ async function resolveProjectGithubRepo(projectId: string, env?: Record<string, 
   return (config.githubRepo || "").trim();
 }
 
+const STALE_QUEUE_MS = 10 * 60 * 1000;
+
+function isRunStaleQueue(run: any): boolean {
+  const st = String(run?.status || "");
+  if (!["queued", "waiting", "pending"].includes(st)) return false;
+  const createdMs = Date.parse(String(run?.created_at || ""));
+  return !Number.isNaN(createdMs) && Date.now() - createdMs > STALE_QUEUE_MS;
+}
+
+function selectActiveOrLatestRun(runs: any[]): any {
+  return (
+    runs.find((r: any) => String(r?.status || "") === "in_progress") ||
+    runs.find((r: any) => ["queued", "waiting", "pending"].includes(String(r?.status || "")) && !isRunStaleQueue(r)) ||
+    runs[0]
+  );
+}
+
 export async function fetchLatestWorkflowRun(
   projectId: string,
   env?: Record<string, any>
@@ -74,15 +93,13 @@ export async function fetchLatestWorkflowRun(
   const repo = await resolveProjectGithubRepo(projectId, env);
   if (!githubToken || !repo || !repo.includes("/")) return null;
   const res = await fetch(
-    `https://api.github.com/repos/${repo}/actions/workflows/aprgit-deploy.yml/runs?per_page=3`,
+    `https://api.github.com/repos/${repo}/actions/workflows/aprgit-deploy.yml/runs?per_page=5`,
     { headers: ghHeaders(githubToken) }
   ).catch(() => null);
   if (!res || !res.ok) return null;
   const data: any = await res.json().catch(() => ({}));
   const runs = Array.isArray(data?.workflow_runs) ? data.workflow_runs : [];
-  const run =
-    runs.find((r: any) => ["queued", "in_progress", "waiting", "pending"].includes(String(r?.status || ""))) ||
-    runs[0];
+  const run = selectActiveOrLatestRun(runs);
   if (!run) return null;
   const conclusion = run.conclusion ? String(run.conclusion) : null;
   let failedStep: string | undefined;
@@ -111,6 +128,8 @@ export async function fetchLatestWorkflowRun(
     conclusion,
     htmlUrl: run.html_url ? String(run.html_url) : undefined,
     runNumber: Number(run.run_number || 0) || undefined,
+    displayTitle: run.display_title ? String(run.display_title) : undefined,
+    staleQueue: isRunStaleQueue(run),
     createdAt: run.created_at ? String(run.created_at) : undefined,
     updatedAt: run.updated_at ? String(run.updated_at) : undefined,
     ...(failedStep ? { failedStep } : {})
@@ -159,9 +178,7 @@ export async function fetchDeployLogSnapshot(
 
   const data: any = await res.json().catch(() => ({}));
   const runs = Array.isArray(data?.workflow_runs) ? data.workflow_runs : [];
-  const run =
-    runs.find((r: any) => ["queued", "in_progress", "waiting", "pending"].includes(String(r?.status || ""))) ||
-    runs[0];
+  const run = selectActiveOrLatestRun(runs);
   if (!run) return { repo, run: null, reason: "Aún no hay corridas registradas en aprgit-deploy.yml" };
 
   const jobsRes = await fetch(
@@ -203,6 +220,8 @@ export async function fetchDeployLogSnapshot(
       conclusion: run.conclusion ? String(run.conclusion) : null,
       htmlUrl: run.html_url ? String(run.html_url) : undefined,
       runNumber: Number(run.run_number || 0) || undefined,
+      displayTitle: run.display_title ? String(run.display_title) : undefined,
+      staleQueue: isRunStaleQueue(run),
       createdAt: run.created_at ? String(run.created_at) : undefined,
       updatedAt: run.updated_at ? String(run.updated_at) : undefined,
       ...(failedStep ? { failedStep } : {}),
@@ -212,18 +231,33 @@ export async function fetchDeployLogSnapshot(
   };
 }
 
+function buildDispatchMetadata(approved: AprgitChangeItem[], triggerChange?: Partial<AprgitChangeItem>) {
+  const primary = triggerChange?.id ? triggerChange : approved[0];
+  const rawTitle = String(primary?.title || "").replace(/\s+/g, " ").trim();
+  const extraCount = approved.filter((c) => c.id !== primary?.id).length;
+  const baseTitle = rawTitle.length > 96 ? `${rawTitle.slice(0, 93)}...` : rawTitle;
+  const changeTitle = baseTitle ? (extraCount > 0 ? `${baseTitle} (+${extraCount})` : baseTitle) : "";
+  const changeId = primary?.id ? (extraCount > 0 ? `${primary.id}+${extraCount}` : primary.id) : "";
+  const targets = new Set(approved.map((c) => String(c.deployTarget || "vr2").toLowerCase()));
+  if (triggerChange?.deployTarget) targets.add(String(triggerChange.deployTarget).toLowerCase());
+  const deployTarget = targets.has("v2") && !targets.has("r2") ? "v2" : targets.has("r2") && !targets.has("v2") ? "r2" : "vr2";
+  return { changeId, changeTitle, deployTarget };
+}
+
 export async function triggerGithubDeployForProject(
   projectId: string,
-  env?: Record<string, any>
+  env?: Record<string, any>,
+  triggerChange?: Partial<AprgitChangeItem>
 ): Promise<AprgitDeployTriggerResult> {
   const githubToken = String(env?.GITHUB_TOKEN || "").trim();
   if (!githubToken) {
     return { triggered: false, reason: "Falta GITHUB_TOKEN en Cloudflare Pages" };
   }
 
-  const [visualProjects, metaMap] = await Promise.all([
+  const [visualProjects, metaMap, changes] = await Promise.all([
     getVisualProjects(env),
-    getAprgitProjectsMeta(env)
+    getAprgitProjectsMeta(env),
+    getAprgitChanges(projectId, env).catch(() => [] as AprgitChangeItem[])
   ]);
   const proj = visualProjects.find((p) => p.id === projectId);
   if (!proj) return { triggered: false, reason: "Proyecto no encontrado" };
@@ -234,7 +268,7 @@ export async function triggerGithubDeployForProject(
     return { triggered: false, reason: "Sin repo GitHub configurado" };
   }
 
-  // Evitar cancelar corridas en cola cuando el usuario aprueba varios cambios seguidos
+  // Evitar cancelar corridas en cola recientes cuando el usuario aprueba varios cambios seguidos
   const runsRes = await fetch(
     `https://api.github.com/repos/${repo}/actions/workflows/aprgit-deploy.yml/runs?per_page=5`,
     { headers: ghHeaders(githubToken) }
@@ -242,7 +276,9 @@ export async function triggerGithubDeployForProject(
   if (runsRes?.ok) {
     const runsData: any = await runsRes.json().catch(() => ({}));
     const runs = Array.isArray(runsData?.workflow_runs) ? runsData.workflow_runs : [];
-    const queuedRun = runs.find((r: any) => r.status === "queued" || r.status === "waiting" || r.status === "pending");
+    const queuedRun = runs.find(
+      (r: any) => ["queued", "waiting", "pending"].includes(String(r?.status || "")) && !isRunStaleQueue(r)
+    );
     if (queuedRun) {
       return {
         triggered: true,
@@ -253,17 +289,32 @@ export async function triggerGithubDeployForProject(
     }
   }
 
-  const res = await fetch(`https://api.github.com/repos/${repo}/actions/workflows/aprgit-deploy.yml/dispatches`, {
-    method: "POST",
-    headers: ghHeaders(githubToken),
-    body: JSON.stringify({
-      ref: "main",
-      inputs: {
-        project_id: projectId,
-        preview_branch: config.previewBranch || "pw"
+  const approved = changes.filter((c) => c.status === "approved");
+  const meta = buildDispatchMetadata(approved, triggerChange);
+  const baseInputs = {
+    project_id: projectId,
+    preview_branch: config.previewBranch || "pw"
+  };
+  const richInputs = meta.changeTitle
+    ? {
+        ...baseInputs,
+        change_id: meta.changeId,
+        change_title: meta.changeTitle,
+        deploy_target: meta.deployTarget
       }
-    })
-  });
+    : baseInputs;
+
+  const dispatch = (inputs: Record<string, string>) =>
+    fetch(`https://api.github.com/repos/${repo}/actions/workflows/aprgit-deploy.yml/dispatches`, {
+      method: "POST",
+      headers: ghHeaders(githubToken),
+      body: JSON.stringify({ ref: "main", inputs })
+    });
+
+  let res = await dispatch(richInputs);
+  if (res.status === 422 && richInputs !== baseInputs) {
+    res = await dispatch(baseInputs);
+  }
 
   if (!res.ok) {
     const errText = await res.text().catch(() => "");

@@ -28,3 +28,8 @@ Para proyectos gestionados por Aprgit (`aprgit-deploy.yml`), cada cambio nuevo d
   ```
 - **Aislamiento en `aprgit-deploy.yml`:** El workflow debe fusionar únicamente `c.branch` (si es `pw-<slug>`) o hacer `git cherry-pick` de `c.commitSha` de los ítems `approved`, y limpiar las ramas `pw-*` ya publicadas tras empujar `main`.
 - **Preview visual compartido vs. código aislado:** Aunque cada rama `pw-<slug>` aísla el código en GitHub/Aprgit para el merge selectivo, si el proyecto usa un único dominio de preview (ej. `https://pw.byfiocr.com`), desplegar preview desde dos chats simultáneos sobrescribe solo la vista previa compartida sin mezclar commits en producción.
+
+## 🤖 GitHub App (`byfio-aprgit-bot`) y Blindaje Anti-Rate-Limit (`403`)
+- **App ya existente en `andersjival/byfio`:** `byfio-aprgit-bot` ya está creada e instalada con permisos `Contents` y `Actions` (`Read & write`), usando `APRGIT_BOT_APP_ID` y `APRGIT_BOT_PRIVATE_KEY` en GitHub Actions Secrets (`BYFIO/.github/workflows/aprgit-deploy.yml`). **Prohibido** pedir al usuario crear otra App nueva en GitHub.
+- **Origen del `403 API rate limit exceeded`:** `_aprgitDeploy.ts` y `_aprgitReconcile.ts` consumen `env.GITHUB_TOKEN` (PAT personal, 5,000 req/h). Si `useAprgit.ts` sondea cada `1.5 s` y `GET /api/aprgit/changes` llama a `reconcileApprovedChangesWithGithub` en cada poll, una sola pestaña supera 14,000 req/h y bloquea los clics de aprobación.
+- **Regla de arquitectura para endpoints `/api/aprgit/*`:** No disparar consultas a GitHub API desde `GET /api/aprgit/changes` por defecto; usar caché corta en D1 + `ETag`/`If-None-Match` (`304` no consume cuota) en `_aprgitDeploy.ts`, intervalos ≥ `12s-15s` en `useAprgit.ts` con backoff ante `403`/`429`, y token de GitHub App cuando aplique.

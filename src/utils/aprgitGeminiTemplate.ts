@@ -34,6 +34,7 @@ Todo cambio nuevo DEBE seguir estrictamente este orden (prohibido saltar directo
    - Despliega al entorno de pruebas (\`npm run deploy:${branch}\` si está configurado en \`package.json\`).
    - Verifica HTTP 200 y comprueba realmente en ${previewUrl} que el cambio funciona y no rompe nada.
 2. **Registrar inmediatamente en Aprgit (${name}):**
+   - Cada cambio nuevo solicitado se registra **siempre sin \`--parent\`** (crea su propia orden con consecutivo). \`--parent\` se usa únicamente para corregir ítems en estado \`rejected\`:
    \`\`\`powershell
    node C:\\Users\\User\\.gemini\\scripts\\aprgit-cli.cjs add-change --project "${name}" --title "<Resumen claro del cambio>" --sha "<SHA>" --branch ${branch}
    \`\`\`

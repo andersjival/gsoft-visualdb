@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo } from "react";
-import { Settings, Copy, Check, Download, X, Layers } from "lucide-react";
+import { Settings, Copy, Check, Download, X, Layers, Clock } from "lucide-react";
 import { AprgitProjectSummary } from "../../../types/aprgit";
 import { buildCollaboratorGeminiMd } from "../../../utils/aprgitGeminiTemplate";
 import { APRGIT_SKILLS } from "../../../utils/aprgitSkillsData";
@@ -12,6 +12,18 @@ interface AprgitGeminiRulesModalProps {
 }
 
 type DocTab = "gemini" | "arqmodular" | "verificacion-deploy";
+
+const DOC_UPDATED_AT_FALLBACK = "09/12/2026, 01:17 p. m.";
+
+const formatUpdatedAt = (iso?: string): string => {
+  if (!iso) return DOC_UPDATED_AT_FALLBACK;
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return DOC_UPDATED_AT_FALLBACK;
+  return d.toLocaleString("es-CR", {
+    day: "2-digit", month: "2-digit", year: "numeric",
+    hour: "2-digit", minute: "2-digit", hour12: true,
+  });
+};
 
 const triggerDownload = (filename: string, content: string) => {
   const blob = new Blob([content], { type: "text/markdown;charset=utf-8" });
@@ -49,6 +61,10 @@ export const AprgitGeminiRulesModal: React.FC<AprgitGeminiRulesModalProps> = ({
   const activeSkill = APRGIT_SKILLS.find((s) => s.id === tab);
   const activeContent = activeSkill ? activeSkill.content : geminiText;
   const activeFilename = activeSkill ? activeSkill.filename : "GEMINI.md";
+  const lastUpdatedText = useMemo(
+    () => formatUpdatedAt(tab === "gemini" ? activeProject?.config?.updatedAt : undefined),
+    [tab, activeProject?.config?.updatedAt]
+  );
 
   if (!isOpen) return null;
 
@@ -111,30 +127,36 @@ export const AprgitGeminiRulesModal: React.FC<AprgitGeminiRulesModalProps> = ({
             className="w-full p-3.5 rounded-xl bg-[#121212] border border-[#2c2c2c] font-mono text-[11px] leading-relaxed text-neutral-200 focus:outline-none focus:border-sky-400 resize-y"
           />
 
-          <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
-            <button
-              type="button"
-              onClick={handleDownloadAllSkills}
-              title="Descargar arqmodular-SKILL.md y verificacion-deploy-SKILL.md"
-              className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#222] hover:bg-[#2a2a2a] text-purple-300 border border-purple-500/40 font-semibold cursor-pointer transition"
-            >
-              <Layers className="w-3.5 h-3.5" /><span>Skills</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => triggerDownload(activeFilename, activeContent)}
-              className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#222] hover:bg-[#2a2a2a] text-neutral-100 border border-[#343434] font-semibold cursor-pointer transition"
-            >
-              <Download className="w-3.5 h-3.5 text-emerald-400" /><span>Descargar {activeFilename}</span>
-            </button>
-            <button
-              type="button"
-              onClick={handleCopy}
-              className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-sky-400 hover:bg-sky-300 text-black font-bold cursor-pointer transition"
-            >
-              {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-              <span>{copied ? "Copiado" : "Copiar"}</span>
-            </button>
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+            <span className="inline-flex items-center gap-1.5 text-[11px] font-mono text-neutral-400">
+              <Clock className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+              <span>Última actualización: {lastUpdatedText}</span>
+            </span>
+            <div className="flex flex-wrap items-center gap-2 ml-auto">
+              <button
+                type="button"
+                onClick={handleDownloadAllSkills}
+                title="Descargar arqmodular-SKILL.md y verificacion-deploy-SKILL.md"
+                className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#222] hover:bg-[#2a2a2a] text-purple-300 border border-purple-500/40 font-semibold cursor-pointer transition"
+              >
+                <Layers className="w-3.5 h-3.5" /><span>Skills</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => triggerDownload(activeFilename, activeContent)}
+                className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#222] hover:bg-[#2a2a2a] text-neutral-100 border border-[#343434] font-semibold cursor-pointer transition"
+              >
+                <Download className="w-3.5 h-3.5 text-emerald-400" /><span>Descargar {activeFilename}</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleCopy}
+                className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-sky-400 hover:bg-sky-300 text-black font-bold cursor-pointer transition"
+              >
+                {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                <span>{copied ? "Copiado" : "Copiar"}</span>
+              </button>
+            </div>
           </div>
         </div>
       </div>

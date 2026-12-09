@@ -7,11 +7,13 @@ import {
   deleteAprgitChangeD1,
   getAprgitChanges,
   getAprgitProjectsMeta,
+  getSetting,
   getVisualProjects,
   insertAprgitChange,
   markChangesUploadedD1,
   resolveAprgitActorEmail,
   resolveAprgitActorName,
+  setSetting,
   updateAprgitChangeStatusD1,
   AprgitChangeItem,
   AprgitChangeStatus,
@@ -44,9 +46,17 @@ export const onRequestGet = async (context: any) => {
       getAprgitChanges(proj.id, context.env),
       getAprgitProjectsMeta(context.env)
     ]);
-    const items = !statusFilter
-      ? await reconcileApprovedChangesWithGithub(proj.id, rawItems, context.env, context).catch(() => rawItems)
-      : rawItems;
+    const forceReconcile = url.searchParams.get("reconcile") === "1";
+    const hasApproved = rawItems.some((i) => i.status === "approved");
+    let items = rawItems;
+    if (!statusFilter && hasApproved) {
+      const tsKey = `aprgit_reconcile_ts:${proj.id}`;
+      const lastTs = forceReconcile ? 0 : Number((await getSetting(tsKey, context.env).catch(() => "0")) || 0);
+      if (forceReconcile || Date.now() - lastTs >= 45_000) {
+        await setSetting(tsKey, String(Date.now()), context.env).catch(() => {});
+        items = await reconcileApprovedChangesWithGithub(proj.id, rawItems, context.env, context).catch(() => rawItems);
+      }
+    }
     const filtered = statusFilter ? items.filter((i) => i.status === statusFilter) : items;
     const config = metaMap[proj.id] || buildDefaultProjectConfig(proj);
 

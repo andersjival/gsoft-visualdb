@@ -1,4 +1,5 @@
 import { AprgitChangeItem, buildDefaultProjectConfig, getAprgitChanges, getAprgitProjectsMeta, getVisualProjects } from "./_aprgitStore";
+import { ghGetJsonCached, ghHeaders, invalidateGhCache, resolveGithubToken } from "./_aprgitGithub";
 
 export interface AprgitDeployTriggerResult {
   triggered: boolean;
@@ -48,15 +49,6 @@ export interface AprgitDeployLogSnapshot {
   reason?: string;
 }
 
-const ghHeaders = (githubToken: string) => ({
-  Authorization: `Bearer ${githubToken}`,
-  Accept: "application/vnd.github+json",
-  "X-GitHub-Api-Version": "2022-11-28",
-  "Cache-Control": "no-cache, no-store",
-  "User-Agent": "gsoft-aprgit",
-  "Content-Type": "application/json"
-});
-
 async function resolveProjectGithubRepo(projectId: string, env?: Record<string, any>): Promise<string> {
   const [visualProjects, metaMap] = await Promise.all([
     getVisualProjects(env),
@@ -89,28 +81,33 @@ export async function fetchLatestWorkflowRun(
   projectId: string,
   env?: Record<string, any>
 ): Promise<AprgitWorkflowRunStatus | null> {
-  const githubToken = String(env?.GITHUB_TOKEN || "").trim();
   const repo = await resolveProjectGithubRepo(projectId, env);
-  if (!githubToken || !repo || !repo.includes("/")) return null;
-  const res = await fetch(
+  if (!repo || !repo.includes("/")) return null;
+  const ghCtx = await resolveGithubToken(repo, env, "actions");
+  if (!ghCtx) return null;
+  const runsRes = await ghGetJsonCached<any>(
     `https://api.github.com/repos/${repo}/actions/workflows/aprgit-deploy.yml/runs?per_page=5`,
-    { headers: ghHeaders(githubToken) }
-  ).catch(() => null);
-  if (!res || !res.ok) return null;
-  const data: any = await res.json().catch(() => ({}));
-  const runs = Array.isArray(data?.workflow_runs) ? data.workflow_runs : [];
+    `runs:${repo}`,
+    12_000,
+    ghCtx,
+    env
+  );
+  if (!runsRes.data) return null;
+  const runs = Array.isArray(runsRes.data?.workflow_runs) ? runsRes.data.workflow_runs : [];
   const run = selectActiveOrLatestRun(runs);
   if (!run) return null;
   const conclusion = run.conclusion ? String(run.conclusion) : null;
   let failedStep: string | undefined;
   if (run.status === "completed" && conclusion && conclusion !== "success" && run.id) {
-    const jobsRes = await fetch(
+    const jobsRes = await ghGetJsonCached<any>(
       `https://api.github.com/repos/${repo}/actions/runs/${run.id}/jobs?per_page=5`,
-      { headers: ghHeaders(githubToken) }
-    ).catch(() => null);
-    if (jobsRes?.ok) {
-      const jobsData: any = await jobsRes.json().catch(() => ({}));
-      const jobs = Array.isArray(jobsData?.jobs) ? jobsData.jobs : [];
+      `jobs:${repo}:${run.id}`,
+      60_000,
+      ghCtx,
+      env
+    );
+    if (jobsRes.data) {
+      const jobs = Array.isArray(jobsRes.data?.jobs) ? jobsRes.data.jobs : [];
       for (const job of jobs) {
         const badStep = Array.isArray(job?.steps)
           ? job.steps.find((s: any) => s?.conclusion === "failure")
@@ -165,28 +162,35 @@ export async function fetchDeployLogSnapshot(
   projectId: string,
   env?: Record<string, any>
 ): Promise<AprgitDeployLogSnapshot> {
-  const githubToken = String(env?.GITHUB_TOKEN || "").trim();
   const repo = await resolveProjectGithubRepo(projectId, env);
-  if (!githubToken) return { repo, run: null, reason: "Falta GITHUB_TOKEN en Cloudflare Pages" };
   if (!repo || !repo.includes("/")) return { repo, run: null, reason: "Sin repo GitHub configurado en Entornos" };
+  const ghCtx = await resolveGithubToken(repo, env, "actions");
+  if (!ghCtx) return { repo, run: null, reason: "Falta GITHUB_TOKEN o GitHub App en Cloudflare Pages" };
 
-  const res = await fetch(
+  const runsRes = await ghGetJsonCached<any>(
     `https://api.github.com/repos/${repo}/actions/workflows/aprgit-deploy.yml/runs?per_page=5`,
-    { headers: ghHeaders(githubToken) }
-  ).catch(() => null);
-  if (!res || !res.ok) return { repo, run: null, reason: `No se pudo consultar GitHub (${res?.status || "red"})` };
+    `runs:${repo}`,
+    12_000,
+    ghCtx,
+    env
+  );
+  if (!runsRes.data) {
+    const msg = runsRes.rateLimited ? "GitHub API temporalmente en espera (rate limit 403)" : `No se pudo consultar GitHub (${runsRes.status || "red"})`;
+    return { repo, run: null, reason: msg };
+  }
 
-  const data: any = await res.json().catch(() => ({}));
-  const runs = Array.isArray(data?.workflow_runs) ? data.workflow_runs : [];
+  const runs = Array.isArray(runsRes.data?.workflow_runs) ? runsRes.data.workflow_runs : [];
   const run = selectActiveOrLatestRun(runs);
   if (!run) return { repo, run: null, reason: "Aún no hay corridas registradas en aprgit-deploy.yml" };
 
-  const jobsRes = await fetch(
+  const jobsRes = await ghGetJsonCached<any>(
     `https://api.github.com/repos/${repo}/actions/runs/${run.id}/jobs?per_page=5`,
-    { headers: ghHeaders(githubToken) }
-  ).catch(() => null);
-  const jobsData: any = jobsRes?.ok ? await jobsRes.json().catch(() => ({})) : {};
-  const rawJobs = Array.isArray(jobsData?.jobs) ? jobsData.jobs : [];
+    `jobs:${repo}:${run.id}`,
+    run.status === "completed" ? 60_000 : 12_000,
+    ghCtx,
+    env
+  );
+  const rawJobs = Array.isArray(jobsRes.data?.jobs) ? jobsRes.data.jobs : [];
   const jobs: AprgitWorkflowJob[] = rawJobs.map((j: any) => ({
     id: Number(j.id || 0),
     name: String(j.name || "deploy"),
@@ -208,7 +212,7 @@ export async function fetchDeployLogSnapshot(
 
   const targetJob = jobs.find((j) => j.status === "completed") || jobs[0];
   const logText = targetJob?.status === "completed" && targetJob.id
-    ? await fetchJobLogTail(repo, targetJob.id, githubToken)
+    ? await fetchJobLogTail(repo, targetJob.id, ghCtx.token)
     : undefined;
 
   const failedStep = jobs.flatMap((j) => j.steps).find((s) => s.conclusion === "failure")?.name;
@@ -249,11 +253,6 @@ export async function triggerGithubDeployForProject(
   env?: Record<string, any>,
   triggerChange?: Partial<AprgitChangeItem>
 ): Promise<AprgitDeployTriggerResult> {
-  const githubToken = String(env?.GITHUB_TOKEN || "").trim();
-  if (!githubToken) {
-    return { triggered: false, reason: "Falta GITHUB_TOKEN en Cloudflare Pages" };
-  }
-
   const [visualProjects, metaMap, changes] = await Promise.all([
     getVisualProjects(env),
     getAprgitProjectsMeta(env),
@@ -267,6 +266,12 @@ export async function triggerGithubDeployForProject(
   if (!repo || !repo.includes("/")) {
     return { triggered: false, reason: "Sin repo GitHub configurado" };
   }
+
+  const ghCtx = await resolveGithubToken(repo, env, "actions");
+  if (!ghCtx) {
+    return { triggered: false, reason: "Falta GITHUB_TOKEN o GitHub App en Cloudflare Pages" };
+  }
+  const githubToken = ghCtx.token;
 
   // Evitar cancelar corridas en cola recientes; limpiar colas estancadas (>10 min) que bloquean concurrency
   const runsRes = await fetch(
@@ -338,5 +343,6 @@ export async function triggerGithubDeployForProject(
     return { triggered: false, repo, reason: `GitHub API (${res.status}): ${errText.slice(0, 120)}` };
   }
 
+  await invalidateGhCache(`runs:${repo}`, env);
   return { triggered: true, repo, actionsUrl: `https://github.com/${repo}/actions` };
 }

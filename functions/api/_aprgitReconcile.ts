@@ -6,19 +6,10 @@ import {
   getVisualProjects,
   markChangesUploadedD1
 } from "./_aprgitStore";
+import { ghGetJsonCached, ghHeaders as buildGhHeaders, resolveGithubToken } from "./_aprgitGithub";
 import { notifyAprgitChanges, runAprgitBackground } from "./_aprgitNotify";
 
-const ghHeaders = (githubToken: string) => ({
-  Authorization: `Bearer ${githubToken}`,
-  Accept: "application/vnd.github+json",
-  "X-GitHub-Api-Version": "2022-11-28",
-  "Cache-Control": "no-cache, no-store",
-  "User-Agent": "gsoft-aprgit"
-});
-
 async function resolveGithubContext(projectId: string, env?: Record<string, any>) {
-  const githubToken = String(env?.GITHUB_TOKEN || "").trim();
-  if (!githubToken) return null;
   const [visualProjects, metaMap] = await Promise.all([
     getVisualProjects(env),
     getAprgitProjectsMeta(env)
@@ -28,7 +19,9 @@ async function resolveGithubContext(projectId: string, env?: Record<string, any>
   const config = metaMap[proj.id] || buildDefaultProjectConfig(proj);
   const repo = (config.githubRepo || "").trim();
   if (!repo || !repo.includes("/")) return null;
-  return { githubToken, repo };
+  const ghCtx = await resolveGithubToken(repo, env, "contents");
+  if (!ghCtx) return null;
+  return { ghCtx, repo };
 }
 
 interface MainCommitSummary {
@@ -50,24 +43,34 @@ export async function reconcileApprovedChangesWithGithub(
 
   const ctx = await resolveGithubContext(projectId, env);
   if (!ctx) return items;
-  const { githubToken, repo } = ctx;
-  const headers = ghHeaders(githubToken);
+  const { ghCtx, repo } = ctx;
+  const headers = buildGhHeaders(ghCtx.token);
 
   const [runsRes, commitsRes] = await Promise.all([
-    fetch(`https://api.github.com/repos/${repo}/actions/workflows/aprgit-deploy.yml/runs?per_page=5`, { headers }).catch(() => null),
-    fetch(`https://api.github.com/repos/${repo}/commits?sha=main&per_page=20`, { headers }).catch(() => null)
+    ghGetJsonCached<any>(
+      `https://api.github.com/repos/${repo}/actions/workflows/aprgit-deploy.yml/runs?per_page=5`,
+      `runs:${repo}`,
+      12_000,
+      ghCtx,
+      env
+    ).catch(() => null),
+    ghGetJsonCached<any[]>(
+      `https://api.github.com/repos/${repo}/commits?sha=main&per_page=20`,
+      `commits:${repo}`,
+      20_000,
+      ghCtx,
+      env
+    ).catch(() => null)
   ]);
 
-  if (runsRes?.ok) {
-    const runsData: any = await runsRes.json().catch(() => ({}));
-    const runs = Array.isArray(runsData?.workflow_runs) ? runsData.workflow_runs : [];
+  if (runsRes?.data) {
+    const runs = Array.isArray(runsRes.data?.workflow_runs) ? runsRes.data.workflow_runs : [];
     if (runs.some((r: any) => String(r?.status || "") === "in_progress")) {
       return items;
     }
   }
 
-  if (!commitsRes?.ok) return items;
-  const rawCommits: any = await commitsRes.json().catch(() => []);
+  const rawCommits = commitsRes?.data;
   if (!Array.isArray(rawCommits) || rawCommits.length === 0) return items;
 
   const mainCommits: MainCommitSummary[] = rawCommits.map((c: any) => {

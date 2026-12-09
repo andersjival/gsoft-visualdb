@@ -140,9 +140,13 @@ export function useAprgit() {
         setProjects(list);
         return;
       }
+      const needRunFetch =
+        prevChangesRef.current.some((c) => c.status === "approved") ||
+        isAprgitRunActive(prevRunRef.current) ||
+        !prevRunRef.current;
       const [res, fetchedRun] = await Promise.all([
         fetchAprgitChanges(selectedProjectId),
-        fetchAprgitDeployRun(selectedProjectId).catch(() => null)
+        needRunFetch ? fetchAprgitDeployRun(selectedProjectId).catch(() => null) : Promise.resolve(prevRunRef.current)
       ]);
       if (mutationEpochRef.current !== startEpoch || inFlightMutationsRef.current > 0) return;
 
@@ -179,7 +183,7 @@ export function useAprgit() {
     if (quickSyncTimerRef.current) clearTimeout(quickSyncTimerRef.current);
     quickSyncTimerRef.current = setTimeout(() => {
       void syncSilent();
-    }, 1500);
+    }, 3000);
   }, [syncSilent]);
 
   const hasPendingDeploy =
@@ -187,7 +191,9 @@ export function useAprgit() {
   const hasAnyProjectApproved = projects.some((p) => p.counts.approved > 0);
 
   useEffect(() => {
-    const ms = selectedProjectId ? (hasPendingDeploy ? 1500 : 5000) : (hasAnyProjectApproved ? 2000 : 6000);
+    const ms = selectedProjectId
+      ? (deployActive ? 12000 : hasPendingDeploy ? 15000 : 15000)
+      : (hasAnyProjectApproved ? 12000 : 18000);
     const interval = setInterval(() => {
       if (typeof document === "undefined" || !document.hidden) void syncSilent();
     }, ms);

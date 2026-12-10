@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { Bot, Eye, XCircle, UploadCloud, CornerDownRight, Trash2, Mail, Clock, ChevronDown, RefreshCw, Terminal } from "lucide-react";
+import { Bot, Eye, XCircle, UploadCloud, CornerDownRight, Trash2, Mail, Clock, ChevronDown, RefreshCw, Terminal, Rocket } from "lucide-react";
 import { AprgitChangeItem, AprgitChangeStatus } from "../../types/aprgit";
 import { AprgitApproveButton } from "./AprgitApproveButton";
 
@@ -70,9 +70,19 @@ export const AprgitChangeRow: React.FC<AprgitChangeRowProps> = ({
         </div>
 
         <div className="flex items-center gap-1.5 flex-wrap shrink-0">
-          <button type="button" disabled={busy} onClick={() => onSetStatus("reviewed")} className={btnCls(item.status === "reviewed", "bg-sky-500/20 text-sky-300 border-sky-500/60")}>
-            <Eye className="w-3 h-3" /><span>Revisado</span>
-          </button>
+          {item.deployTarget ? (
+            <span
+              className="flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-bold border bg-cyan-950/60 text-cyan-300 border-cyan-500/50"
+              title={`Envío directo a ${item.deployTarget} sin pasar por revisión en pw`}
+            >
+              <Rocket className="w-3 h-3 shrink-0" />
+              <span>Directo a: {item.deployTarget}</span>
+            </span>
+          ) : (
+            <button type="button" disabled={busy} onClick={() => onSetStatus("reviewed")} className={btnCls(item.status === "reviewed", "bg-sky-500/20 text-sky-300 border-sky-500/60")}>
+              <Eye className="w-3 h-3" /><span>Revisado</span>
+            </button>
+          )}
           <AprgitApproveButton item={item} busy={busy} onApprove={() => onSetStatus("approved")} />
           <button type="button" disabled={busy} onClick={onRequestReject} className={btnCls(item.status === "rejected", "bg-rose-500/20 text-rose-300 border-rose-500/60")}>
             <XCircle className="w-3 h-3" /><span>Rechazado</span>
@@ -104,11 +114,6 @@ export const AprgitChangeRow: React.FC<AprgitChangeRowProps> = ({
           {item.commitSha && (
             <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-[#222] text-neutral-400 border border-[#303030]" title="Commit registrado del cambio">
               {item.commitSha.slice(0, 8)}
-            </span>
-          )}
-          {item.deployTarget && (
-            <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-cyan-950/60 text-cyan-300 border border-cyan-700/50" title="Entorno destino de producción">
-              → {item.deployTarget}
             </span>
           )}
           {item.uploadedCommitSha && item.uploadedCommitSha.slice(0, 8) !== item.commitSha?.slice(0, 8) && (

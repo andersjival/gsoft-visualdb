@@ -48,7 +48,7 @@ export const AprgitApproveButton: React.FC<AprgitApproveButtonProps> = ({ item, 
           <Check className={`w-3 h-3 ${isApproved ? "text-emerald-400 stroke-[2.5]" : ""}`} />
         )}
         <span className={isApproved ? "text-emerald-400" : ""}>
-          {isApproved && isAgentApproval ? "Aprobado · IA" : "Aprobado"}
+          {isApproved && isAgentApproval ? "Aprobado: Agente IA" : "Aprobado"}
         </span>
       </button>
 

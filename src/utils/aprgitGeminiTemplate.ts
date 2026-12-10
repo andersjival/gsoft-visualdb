@@ -38,8 +38,9 @@ Todo cambio nuevo DEBE seguir estrictamente este orden (prohibido saltar directo
    \`\`\`powershell
    node C:\\Users\\User\\.gemini\\scripts\\aprgit-cli.cjs add-change --project "${name}" --title "<Resumen claro del cambio>" --sha "<SHA>" --branch ${branch}
    \`\`\`
-3. **Producción solo tras aprobación en Aprgit:**
+3. **Producción solo tras aprobación en Aprgit (o atajo directo \`v2\`/\`r2\`/\`vr2\`):**
    - Únicamente cuando el cambio figure como **Aprobado** en ${originUrl}/aprgit, despliega a los destinos de producción y verifica HTTP 200 en cada URL.
+   - Si el usuario pide explícitamente **"pasa esto a v2 / r2 / vr2"** directo sin pasar por \`${branch}\`, NO hagas \`git push origin main\` directo desde local; súbelo en rama aislada \`${branch}-<slug>\` con \`--target <v2|r2|vr2> --auto-approve --agent "Antigravity"\`.
 
 ## 4. Seguridad, Blindaje y Arquitectura
 - **Blindaje In-Situ:** si un bloque contiene \`// 🛑 BLINDADO\`, no modificarlo ni eliminarlo sin confirmación expresa.

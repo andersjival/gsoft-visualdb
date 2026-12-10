@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { GitBranch, Database, LogOut, Mail, Settings } from "lucide-react";
+import { GitBranch, Database, LogOut, Mail, Layers } from "lucide-react";
 import { AprgitNotificationBell } from "./AprgitNotificationBell";
 import { useAprgitNotifications } from "../../hooks/useAprgitNotifications";
 
@@ -99,11 +99,11 @@ export const AprgitHeader: React.FC<AprgitHeaderProps> = ({
           <button
             type="button"
             onClick={onOpenRules}
-            title="Configuración: copiar o descargar GEMINI.md para colaboradores"
+            title="Abrir Skills: GEMINI.md, verificacion-deploy y arqmodular"
             className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-[#202020] hover:bg-[#282828] text-sky-300 border border-[#2f2f2f] cursor-pointer"
           >
-            <Settings className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">GEMINI.md</span>
+            <Layers className="w-3.5 h-3.5" />
+            <span>Skills</span>
           </button>
           <button type="button" onClick={onLogout} title={`Salir (${activeEmail || userName || "Admin"})`} className="p-2 rounded-lg text-neutral-400 hover:text-rose-400 hover:bg-rose-950/20 cursor-pointer">
             <LogOut className="w-4 h-4" />

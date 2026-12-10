@@ -12,7 +12,7 @@ interface AprgitGeminiRulesModalProps {
   selectedProject: AprgitProjectSummary | null;
 }
 
-const GEMINI_FALLBACK_UPDATED_AT = "2026-12-09T18:40:00-06:00";
+const GEMINI_FALLBACK_UPDATED_AT = "2026-12-10T13:25:00-06:00";
 
 const formatUpdatedAt = (iso?: string): string => {
   const d = new Date(iso || GEMINI_FALLBACK_UPDATED_AT);

@@ -43,8 +43,8 @@ export const AprgitWorkspace: React.FC<AprgitWorkspaceProps> = ({
   const [isChangeModalOpen, setIsChangeModalOpen] = useState(false);
   const [isApiModalOpen, setIsApiModalOpen] = useState(false);
   const [isRulesModalOpen, setIsRulesModalOpen] = useState(false);
-  const uploadedCount = a.changes.filter((c) => c.status === "uploaded").length;
-  const notifSyncKey = a.changes.length ? `${a.changes.length}:${uploadedCount}` : "";
+  const uploadedCount = a.counts.uploaded;
+  const notifSyncKey = a.counts.total ? `${a.counts.total}:${uploadedCount}` : "";
 
   useEffect(() => {
     resolveConnectedUserEmail(userName && userName.includes("@") ? userName : undefined).then((email) => {
@@ -87,7 +87,7 @@ export const AprgitWorkspace: React.FC<AprgitWorkspaceProps> = ({
       )}
 
       {a.selectedProject && (
-        <AprgitDeployStatusBanner deployRun={a.deployRun} approvedCount={a.changes.filter((c) => c.status === "approved").length} stalledWithApproved={a.stalledWithApproved} loading={a.loading} onRetryDeploy={a.handleTriggerDeploy} />
+        <AprgitDeployStatusBanner deployRun={a.deployRun} approvedCount={a.counts.approved} stalledWithApproved={a.stalledWithApproved} loading={a.loading} onRetryDeploy={a.handleTriggerDeploy} />
       )}
 
       {a.error && (
@@ -106,12 +106,20 @@ export const AprgitWorkspace: React.FC<AprgitWorkspaceProps> = ({
           <AprgitProjectView
             project={a.selectedProject}
             changes={a.changes}
+            counts={a.counts}
+            userCounts={a.userCounts}
+            statusFilter={a.statusFilter}
+            userFilter={a.userFilter}
+            pagination={a.pagination}
             fallbackEmail={activeEmail}
             loading={a.loading}
             busyId={a.busyId}
             deployActive={a.deployActive}
             onBack={a.closeProject}
             onRefresh={a.refreshActiveProject}
+            onStatusFilterChange={a.handleStatusFilterChange}
+            onUserFilterChange={a.handleUserFilterChange}
+            onPageChange={a.handlePageChange}
             onOpenConfig={() => setProjectModal({ open: true, editing: a.selectedProject })}
             onOpenNewChange={() => setIsChangeModalOpen(true)}
             onOpenApiModal={() => setIsApiModalOpen(true)}

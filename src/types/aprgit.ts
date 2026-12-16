@@ -19,6 +19,7 @@ export interface AprgitChangeItem {
   id: string;
   projectId: string;
   parentChangeId?: string | null;
+  requestNumber?: number;
   title: string;
   description?: string;
   branch: string;
@@ -43,6 +44,35 @@ export interface AprgitChangeItem {
   uploadedCommitSha?: string;
 }
 
+export interface AprgitStatusCounts {
+  pending: number;
+  reviewed: number;
+  approved: number;
+  rejected: number;
+  uploaded: number;
+  total: number;
+}
+
+export interface AprgitUserCount {
+  email: string;
+  count: number;
+}
+
+export interface AprgitPaginationInfo {
+  page: number;
+  limit: number;
+  totalItems: number;
+  totalPages: number;
+}
+
+export interface AprgitChangesQuery {
+  page?: number;
+  limit?: number;
+  status?: "all" | AprgitChangeStatus;
+  author?: string;
+  fallbackEmail?: string;
+}
+
 export interface AprgitProjectSummary {
   id: string;
   name: string;
@@ -50,7 +80,7 @@ export interface AprgitProjectSummary {
   color: string;
   databasesCount: number;
   config: AprgitProjectConfig;
-  counts: Record<AprgitChangeStatus, number> & { total: number };
+  counts: AprgitStatusCounts;
 }
 
 export interface AprgitWorkflowStep {

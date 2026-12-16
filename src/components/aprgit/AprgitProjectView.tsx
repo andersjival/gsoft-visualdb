@@ -1,18 +1,34 @@
-import React, { useState, useMemo } from "react";
+import React, { useMemo } from "react";
 import { ArrowLeft, ExternalLink, Plus, Settings, CheckCheck, UploadCloud, KeyRound, RefreshCw, Rocket } from "lucide-react";
-import { AprgitChangeItem, AprgitChangeStatus, AprgitProjectSummary } from "../../types/aprgit";
+import {
+  AprgitChangeItem,
+  AprgitChangeStatus,
+  AprgitPaginationInfo,
+  AprgitProjectSummary,
+  AprgitStatusCounts,
+  AprgitUserCount
+} from "../../types/aprgit";
 import { AprgitChangeRow } from "./AprgitChangeRow";
 import { AprgitFilterBar } from "./AprgitFilterBar";
+import { AprgitPagination } from "./AprgitPagination";
 
 interface AprgitProjectViewProps {
   project: AprgitProjectSummary;
   changes: AprgitChangeItem[];
+  counts: AprgitStatusCounts;
+  userCounts: AprgitUserCount[];
+  statusFilter: "all" | AprgitChangeStatus;
+  userFilter: string;
+  pagination: AprgitPaginationInfo;
   fallbackEmail: string;
   loading: boolean;
   busyId: string | null;
   deployActive?: boolean;
   onBack: () => void;
   onRefresh: () => void;
+  onStatusFilterChange: (status: "all" | AprgitChangeStatus) => void;
+  onUserFilterChange: (email: string) => void;
+  onPageChange: (page: number) => void;
   onOpenConfig: () => void;
   onOpenNewChange: () => void;
   onOpenApiModal: () => void;
@@ -26,42 +42,20 @@ interface AprgitProjectViewProps {
 }
 
 export const AprgitProjectView: React.FC<AprgitProjectViewProps> = ({
-  project, changes, fallbackEmail, loading, busyId, deployActive = false, onBack, onRefresh, onOpenConfig, onOpenNewChange,
+  project, changes, counts, userCounts, statusFilter, userFilter, pagination, fallbackEmail, loading, busyId, deployActive = false,
+  onBack, onRefresh, onStatusFilterChange, onUserFilterChange, onPageChange, onOpenConfig, onOpenNewChange,
   onOpenApiModal, onOpenBatchApprove, onTriggerDeploy, onMarkAllUploaded, onSetStatus, onRequestReject, onViewLog, onDeleteChange
 }) => {
-  const [filter, setFilter] = useState<"all" | AprgitChangeStatus>("all");
-  const [userFilter, setUserFilter] = useState<string>("all");
-
-  const reviewedCount = useMemo(() => changes.filter((c) => c.status === "reviewed").length, [changes]);
-  const approvedCount = useMemo(() => changes.filter((c) => c.status === "approved").length, [changes]);
-
-  const userCounts = useMemo(() => {
-    const map = new Map<string, number>();
-    for (const c of changes) {
-      const key = c.authorEmail || fallbackEmail;
-      map.set(key, (map.get(key) || 0) + 1);
-    }
-    return Array.from(map.entries()).map(([email, count]) => ({ email, count }));
-  }, [changes, fallbackEmail]);
-
-  const numberById = useMemo(() => {
-    const map = new Map<string, number>();
-    changes.forEach((c, idx) => map.set(c.id, idx + 1));
-    return map;
-  }, [changes]);
+  const reviewedCount = counts.reviewed;
+  const approvedCount = counts.approved;
+  const totalRequests = counts.total;
 
   const { roots, childrenByParent } = useMemo(() => {
-    const visible = changes.filter((c) => {
-      const matchStatus = filter === "all" || c.status === filter;
-      const authorKey = c.authorEmail || fallbackEmail;
-      const matchUser = userFilter === "all" || authorKey === userFilter;
-      return matchStatus && matchUser;
-    });
-    const visibleIds = new Set(visible.map((c) => c.id));
+    const visibleIds = new Set(changes.map((c) => c.id));
     const childMap = new Map<string, AprgitChangeItem[]>();
     const rootList: AprgitChangeItem[] = [];
-    for (const item of visible) {
-      if (item.parentChangeId && visibleIds.has(item.parentChangeId) && filter === "all") {
+    for (const item of changes) {
+      if (item.parentChangeId && visibleIds.has(item.parentChangeId) && statusFilter === "all") {
         const arr = childMap.get(item.parentChangeId) || [];
         arr.push(item);
         childMap.set(item.parentChangeId, arr);
@@ -69,12 +63,13 @@ export const AprgitProjectView: React.FC<AprgitProjectViewProps> = ({
         rootList.push(item);
       }
     }
-    for (const [pid, arr] of childMap.entries()) {
-      arr.reverse();
-      childMap.set(pid, arr);
-    }
-    return { roots: rootList.reverse(), childrenByParent: childMap };
-  }, [changes, filter, userFilter]);
+    return { roots: rootList, childrenByParent: childMap };
+  }, [changes, statusFilter]);
+
+  const handlePageSelect = (nextPage: number) => {
+    onPageChange(nextPage);
+    if (typeof window !== "undefined") window.scrollTo({ top: 0, behavior: "smooth" });
+  };
 
   const cleanHost = (url: string) => url.replace(/^https?:\/\//, "");
 
@@ -88,7 +83,7 @@ export const AprgitProjectView: React.FC<AprgitProjectViewProps> = ({
             </button>
             <h1 className="text-base sm:text-lg font-bold text-white">{project.name}</h1>
             <span className="px-2 py-0.5 rounded-md text-[11px] font-mono font-semibold bg-[#222] text-sky-300 border border-[#303030]">
-              {changes.length} {changes.length === 1 ? "solicitud" : "solicitudes"}
+              {totalRequests} {totalRequests === 1 ? "solicitud" : "solicitudes"}
             </span>
           </div>
           <div className="flex items-center gap-1.5 flex-wrap">
@@ -156,13 +151,17 @@ export const AprgitProjectView: React.FC<AprgitProjectViewProps> = ({
       )}
 
       <AprgitFilterBar
-        totalCount={changes.length}
-        statusFilter={filter}
-        onStatusChange={setFilter}
+        totalCount={totalRequests}
+        statusFilter={statusFilter}
+        onStatusChange={onStatusFilterChange}
         userCounts={userCounts}
         userFilter={userFilter}
-        onUserChange={setUserFilter}
+        onUserChange={onUserFilterChange}
       />
+
+      {pagination.totalPages > 1 && (
+        <AprgitPagination pagination={pagination} loading={loading} onPageChange={handlePageSelect} />
+      )}
 
       {roots.length === 0 ? (
         <div className="p-8 rounded-2xl bg-[#171717] border border-dashed border-[#2b2b2b] text-center text-xs text-neutral-400">
@@ -170,19 +169,21 @@ export const AprgitProjectView: React.FC<AprgitProjectViewProps> = ({
         </div>
       ) : (
         <div className="space-y-2.5">
-          {roots.map((item) => {
+          {roots.map((item, idx) => {
             const children = childrenByParent.get(item.id) || [];
             return (
               <div key={item.id} className="space-y-1.5">
-                <AprgitChangeRow item={item} fallbackEmail={fallbackEmail} requestNumber={numberById.get(item.id) || 1} busy={busyId === item.id} deployActive={deployActive} onSetStatus={(s) => onSetStatus(item.id, s)} onRequestReject={() => onRequestReject(item)} onViewLog={() => onViewLog(item)} onDelete={() => onDeleteChange(item.id)} />
+                <AprgitChangeRow item={item} fallbackEmail={fallbackEmail} requestNumber={item.requestNumber ?? (totalRequests - idx)} busy={busyId === item.id} deployActive={deployActive} onSetStatus={(s) => onSetStatus(item.id, s)} onRequestReject={() => onRequestReject(item)} onViewLog={() => onViewLog(item)} onDelete={() => onDeleteChange(item.id)} />
                 {children.map((child) => (
-                  <AprgitChangeRow key={child.id} item={child} fallbackEmail={fallbackEmail} requestNumber={numberById.get(child.id) || 1} isChild busy={busyId === child.id} deployActive={deployActive} onSetStatus={(s) => onSetStatus(child.id, s)} onRequestReject={() => onRequestReject(child)} onViewLog={() => onViewLog(child)} onDelete={() => onDeleteChange(child.id)} />
+                  <AprgitChangeRow key={child.id} item={child} fallbackEmail={fallbackEmail} requestNumber={child.requestNumber ?? 1} isChild busy={busyId === child.id} deployActive={deployActive} onSetStatus={(s) => onSetStatus(child.id, s)} onRequestReject={() => onRequestReject(child)} onViewLog={() => onViewLog(child)} onDelete={() => onDeleteChange(child.id)} />
                 ))}
               </div>
             );
           })}
         </div>
       )}
+
+      <AprgitPagination pagination={pagination} loading={loading} onPageChange={handlePageSelect} />
     </div>
   );
 };

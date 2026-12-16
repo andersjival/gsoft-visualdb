@@ -25,6 +25,7 @@ export interface AprgitChangeItem {
   id: string;
   projectId: string;
   parentChangeId?: string | null;
+  requestNumber?: number;
   title: string;
   description?: string;
   branch: string;
@@ -206,6 +207,7 @@ function rowToChange(r: any): AprgitChangeItem {
     id: r.id,
     projectId: r.project_id,
     parentChangeId: r.parent_change_id ?? null,
+    ...(r.request_number !== undefined && r.request_number !== null ? { requestNumber: Number(r.request_number) } : {}),
     title: r.title,
     ...(r.description ? { description: r.description } : {}),
     branch: r.branch || "pw",
@@ -460,6 +462,125 @@ export async function getAprgitChanges(projectId: string, env?: Record<string, a
     );
   }
   return res.results.map(rowToChange);
+}
+
+export interface AprgitChangesPageOptions {
+  page: number;
+  limit: number;
+  status?: string;
+  author?: string;
+  fallbackEmail?: string;
+}
+
+export interface AprgitChangesPageResult {
+  items: AprgitChangeItem[];
+  counts: { pending: number; reviewed: number; approved: number; rejected: number; uploaded: number; total: number };
+  userCounts: Array<{ email: string; count: number }>;
+  filteredTotal: number;
+}
+
+export async function getAprgitChangesPage(
+  projectId: string,
+  opts: AprgitChangesPageOptions,
+  env?: Record<string, any>
+): Promise<AprgitChangesPageResult> {
+  const emptyCounts = { pending: 0, reviewed: 0, approved: 0, rejected: 0, uploaded: 0, total: 0 };
+  if (!projectId) return { items: [], counts: emptyCounts, userCounts: [], filteredTotal: 0 };
+
+  const runQueries = async (pageNum: number) => {
+    const outerFilters: string[] = [];
+    const filterParams: any[] = [];
+    if (opts.status) {
+      outerFilters.push("status = ?");
+      filterParams.push(opts.status);
+    }
+    if (opts.author) {
+      const cleanAuthor = opts.author.trim().toLowerCase();
+      const fb = (opts.fallbackEmail || "").trim().toLowerCase();
+      if (fb && cleanAuthor === fb) {
+        outerFilters.push("(LOWER(author_email) = ? OR author_email IS NULL OR author_email = '')");
+      } else {
+        outerFilters.push("LOWER(author_email) = ?");
+      }
+      filterParams.push(cleanAuthor);
+    }
+    const outerWhere = outerFilters.length ? `WHERE ${outerFilters.join(" AND ")}` : "";
+    const offset = Math.max(0, pageNum - 1) * opts.limit;
+
+    const pageSql = `WITH numbered AS (
+      SELECT *, ROW_NUMBER() OVER (ORDER BY created_at ASC, id ASC) AS request_number
+      FROM aprgit_changes
+      WHERE project_id = ?
+    )
+    SELECT * FROM numbered
+    ${outerWhere}
+    ORDER BY created_at DESC, id DESC
+    LIMIT ? OFFSET ?`;
+
+    const statusSql = `SELECT status, COUNT(*) as cnt FROM aprgit_changes WHERE project_id = ? GROUP BY status`;
+    const fbEmail = (opts.fallbackEmail || "").trim().toLowerCase();
+    const userSql = fbEmail
+      ? `SELECT COALESCE(NULLIF(LOWER(author_email), ''), ?) AS author_key, COUNT(*) as cnt
+         FROM aprgit_changes WHERE project_id = ? GROUP BY author_key ORDER BY cnt DESC, author_key ASC`
+      : `SELECT LOWER(author_email) AS author_key, COUNT(*) as cnt
+         FROM aprgit_changes WHERE project_id = ? AND author_email IS NOT NULL AND author_email != ''
+         GROUP BY author_key ORDER BY cnt DESC, author_key ASC`;
+    const userParams = fbEmail ? [fbEmail, projectId] : [projectId];
+
+    const needFilteredCount = Boolean(opts.author);
+    const filteredCountPromise = needFilteredCount
+      ? runD1Sql(
+          APRGIT_D1_DATABASE_ID,
+          `SELECT COUNT(*) as cnt FROM aprgit_changes WHERE project_id = ?${outerFilters.length ? ` AND ${outerFilters.join(" AND ")}` : ""}`,
+          [projectId, ...filterParams],
+          env,
+          "george"
+        )
+      : Promise.resolve(null);
+
+    return Promise.all([
+      runD1Sql(APRGIT_D1_DATABASE_ID, pageSql, [projectId, ...filterParams, opts.limit, offset], env, "george"),
+      runD1Sql(APRGIT_D1_DATABASE_ID, statusSql, [projectId], env, "george"),
+      runD1Sql(APRGIT_D1_DATABASE_ID, userSql, userParams, env, "george"),
+      filteredCountPromise
+    ]);
+  };
+
+  let [pageRes, statusRes, userRes, filteredRes] = await runQueries(opts.page).catch(async () => {
+    await ensureSchema(env);
+    await migrateProjectChangesIfNeeded(projectId, env);
+    return runQueries(opts.page);
+  });
+
+  if (!statusRes.results.length && !migratedProjects.has(projectId)) {
+    await migrateProjectChangesIfNeeded(projectId, env);
+    [pageRes, statusRes, userRes, filteredRes] = await runQueries(opts.page);
+  }
+
+  const counts = { ...emptyCounts };
+  for (const r of statusRes.results || []) {
+    const st = String(r.status) as AprgitChangeStatus;
+    const cnt = Number(r.cnt || 0);
+    if (st in counts) (counts as any)[st] += cnt;
+    counts.total += cnt;
+  }
+
+  const userCounts = (userRes.results || [])
+    .filter((r: any) => Boolean(r.author_key))
+    .map((r: any) => ({ email: String(r.author_key), count: Number(r.cnt || 0) }));
+
+  const filteredTotal = filteredRes
+    ? Number(filteredRes.results?.[0]?.cnt || 0)
+    : opts.status && opts.status in counts
+      ? (counts as any)[opts.status]
+      : counts.total;
+
+  return {
+    items: (pageRes.results || []).map(rowToChange),
+    counts,
+    userCounts,
+    filteredTotal
+  };
 }
 
 export async function insertAprgitChange(item: AprgitChangeItem, env?: Record<string, any>): Promise<void> {

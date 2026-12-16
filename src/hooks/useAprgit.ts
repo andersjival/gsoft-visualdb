@@ -1,5 +1,14 @@
 import { useState, useCallback, useEffect, useRef } from "react";
-import { AprgitChangeItem, AprgitChangeStatus, AprgitProdTarget, AprgitProjectSummary } from "../types/aprgit";
+import {
+  AprgitChangeItem,
+  AprgitChangeStatus,
+  AprgitChangesQuery,
+  AprgitPaginationInfo,
+  AprgitProdTarget,
+  AprgitProjectSummary,
+  AprgitStatusCounts,
+  AprgitUserCount
+} from "../types/aprgit";
 import { getDefaultVisualAccountEmail, getStoredUserEmail, resolveUserDisplayName } from "../services/auth";
 import {
   fetchAprgitProjects,
@@ -13,6 +22,7 @@ import {
   triggerAprgitDeploy,
   fetchAprgitDeployRun,
   getLocalClientTimestamp,
+  AprgitChangesResult,
   AprgitDeployInfo,
   AprgitWorkflowRunInfo
 } from "../services/aprgitApi";
@@ -38,6 +48,9 @@ export interface AprgitNoticeState {
   sticky?: boolean;
 }
 
+const APRGIT_PAGE_SIZE = 50;
+const EMPTY_COUNTS: AprgitStatusCounts = { pending: 0, reviewed: 0, approved: 0, rejected: 0, uploaded: 0, total: 0 };
+
 const readUrlProjectId = () => {
   if (typeof window === "undefined") return null;
   return new URLSearchParams(window.location.search).get("project");
@@ -54,6 +67,12 @@ export function useAprgit() {
   const [projects, setProjects] = useState<AprgitProjectSummary[]>([]);
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(() => readUrlProjectId());
   const [changes, setChanges] = useState<AprgitChangeItem[]>([]);
+  const [counts, setCounts] = useState<AprgitStatusCounts>(EMPTY_COUNTS);
+  const [userCounts, setUserCounts] = useState<AprgitUserCount[]>([]);
+  const [page, setPage] = useState(1);
+  const [statusFilter, setStatusFilter] = useState<"all" | AprgitChangeStatus>("all");
+  const [userFilter, setUserFilter] = useState<string>("all");
+  const [pagination, setPagination] = useState<AprgitPaginationInfo>({ page: 1, limit: APRGIT_PAGE_SIZE, totalItems: 0, totalPages: 1 });
   const [loading, setLoading] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -61,6 +80,11 @@ export function useAprgit() {
   const [deployRun, setDeployRun] = useState<AprgitWorkflowRunInfo | null>(null);
   const prevChangesRef = useRef<AprgitChangeItem[]>([]);
   const prevRunRef = useRef<AprgitWorkflowRunInfo | null>(null);
+  const queryRef = useRef<{ page: number; statusFilter: "all" | AprgitChangeStatus; userFilter: string }>({
+    page: 1,
+    statusFilter: "all",
+    userFilter: "all"
+  });
   const mutationEpochRef = useRef(0);
   const inFlightMutationsRef = useRef(0);
   const quickSyncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -68,6 +92,41 @@ export function useAprgit() {
   const selectedProject = projects.find((p) => p.id === selectedProjectId) || null;
   const deployActive = isAprgitRunActive(deployRun);
   const stalledWithApproved = isRunStalledWithApproved(deployRun, changes);
+
+  const getActiveQuery = useCallback(
+    (overrides?: Partial<{ page: number; statusFilter: "all" | AprgitChangeStatus; userFilter: string }>): AprgitChangesQuery => {
+      const q = { ...queryRef.current, ...overrides };
+      return {
+        page: q.page,
+        limit: APRGIT_PAGE_SIZE,
+        status: q.statusFilter,
+        author: q.userFilter,
+        fallbackEmail: getStoredUserEmail() || getDefaultVisualAccountEmail()
+      };
+    },
+    []
+  );
+
+  const applyChangesPayload = useCallback((projectId: string, res: AprgitChangesResult, config?: AprgitProjectSummary["config"]) => {
+    const resolvedCounts = res.counts || computeAprgitCounts(res.changes);
+    const nextPagination = res.pagination || {
+      page: 1,
+      limit: APRGIT_PAGE_SIZE,
+      totalItems: res.changes.length,
+      totalPages: 1
+    };
+    setChanges(res.changes);
+    setCounts(resolvedCounts);
+    if (res.userCounts) setUserCounts(res.userCounts);
+    setPagination(nextPagination);
+    if (nextPagination.page !== queryRef.current.page) {
+      queryRef.current = { ...queryRef.current, page: nextPagination.page };
+      setPage(nextPagination.page);
+    }
+    setProjects((prev) =>
+      prev.map((p) => (p.id === projectId ? { ...p, ...(config ? { config } : {}), counts: resolvedCounts } : p))
+    );
+  }, []);
 
   useEffect(() => {
     prevChangesRef.current = changes;
@@ -102,30 +161,73 @@ export function useAprgit() {
 
   const openProject = useCallback(async (projectId: string) => {
     mutationEpochRef.current += 1;
+    queryRef.current = { page: 1, statusFilter: "all", userFilter: "all" };
+    setPage(1);
+    setStatusFilter("all");
+    setUserFilter("all");
     setSelectedProjectId(projectId);
     writeUrlProjectId(projectId);
     setLoading(true);
     setError(null);
     try {
       const [res, run] = await Promise.all([
-        fetchAprgitChanges(projectId),
+        fetchAprgitChanges(projectId, getActiveQuery({ page: 1, statusFilter: "all", userFilter: "all" })),
         fetchAprgitDeployRun(projectId).catch(() => null)
       ]);
-      setChanges(res.changes);
       setDeployRun(run);
-      const counts = computeAprgitCounts(res.changes);
-      setProjects((prev) => prev.map((p) => (p.id === projectId ? { ...p, config: res.config, counts } : p)));
+      applyChangesPayload(projectId, res, res.config);
     } catch (err: any) {
       setError(err.message || "Error al cargar cambios");
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [applyChangesPayload, getActiveQuery]);
+
+  const loadQuery = useCallback(
+    async (next: { page: number; statusFilter: "all" | AprgitChangeStatus; userFilter: string }) => {
+      if (!selectedProjectId) return;
+      const epoch = ++mutationEpochRef.current;
+      queryRef.current = next;
+      setPage(next.page);
+      setStatusFilter(next.statusFilter);
+      setUserFilter(next.userFilter);
+      setLoading(true);
+      setError(null);
+      try {
+        const res = await fetchAprgitChanges(selectedProjectId, getActiveQuery(next));
+        if (mutationEpochRef.current !== epoch) return;
+        applyChangesPayload(selectedProjectId, res, res.config);
+      } catch (err: any) {
+        if (mutationEpochRef.current === epoch) setError(err.message || "Error al cargar cambios");
+      } finally {
+        if (mutationEpochRef.current === epoch) setLoading(false);
+      }
+    },
+    [selectedProjectId, applyChangesPayload, getActiveQuery]
+  );
+
+  const handlePageChange = useCallback(
+    (nextPage: number) => loadQuery({ ...queryRef.current, page: Math.max(1, nextPage) }),
+    [loadQuery]
+  );
+
+  const handleStatusFilterChange = useCallback(
+    (nextStatus: "all" | AprgitChangeStatus) => loadQuery({ ...queryRef.current, page: 1, statusFilter: nextStatus }),
+    [loadQuery]
+  );
+
+  const handleUserFilterChange = useCallback(
+    (nextUser: string) => loadQuery({ ...queryRef.current, page: 1, userFilter: nextUser }),
+    [loadQuery]
+  );
 
   const closeProject = useCallback(async () => {
     mutationEpochRef.current += 1;
     setSelectedProjectId(null);
     setDeployRun(null);
+    setChanges([]);
+    setCounts(EMPTY_COUNTS);
+    setUserCounts([]);
     writeUrlProjectId(null);
     await loadProjects();
   }, [loadProjects]);
@@ -141,11 +243,12 @@ export function useAprgit() {
         return;
       }
       const needRunFetch =
+        counts.approved > 0 ||
         prevChangesRef.current.some((c) => c.status === "approved") ||
         isAprgitRunActive(prevRunRef.current) ||
         !prevRunRef.current;
       const [res, fetchedRun] = await Promise.all([
-        fetchAprgitChanges(selectedProjectId),
+        fetchAprgitChanges(selectedProjectId, getActiveQuery()),
         needRunFetch ? fetchAprgitDeployRun(selectedProjectId).catch(() => null) : Promise.resolve(prevRunRef.current)
       ]);
       if (mutationEpochRef.current !== startEpoch || inFlightMutationsRef.current > 0) return;
@@ -157,10 +260,8 @@ export function useAprgit() {
       const justFinishedRun = isAprgitRunActive(prevRunRef.current) && resolvedRun?.status === "completed";
       const stalled = isRunStalledWithApproved(resolvedRun, res.changes);
 
-      setChanges(res.changes);
       setDeployRun(resolvedRun);
-      const counts = computeAprgitCounts(res.changes);
-      setProjects((prev) => prev.map((p) => (p.id === selectedProjectId ? { ...p, config: res.config, counts } : p)));
+      applyChangesPayload(selectedProjectId, res, res.config);
 
       if (nowUploaded) {
         setNotice({
@@ -171,7 +272,7 @@ export function useAprgit() {
         setNotice((curr) => (curr?.sticky ? null : curr));
       }
     } catch { /* silent background sync */ }
-  }, [selectedProjectId]);
+  }, [selectedProjectId, counts.approved, applyChangesPayload, getActiveQuery]);
 
   const scheduleOptimisticDeployWatch = useCallback((deploy?: AprgitDeployInfo) => {
     if (!deploy?.triggered) return;
@@ -187,7 +288,7 @@ export function useAprgit() {
   }, [syncSilent]);
 
   const hasPendingDeploy =
-    changes.some((c) => c.status === "approved") || isAprgitRunActive(deployRun);
+    counts.approved > 0 || changes.some((c) => c.status === "approved") || isAprgitRunActive(deployRun);
   const hasAnyProjectApproved = projects.some((p) => p.counts.approved > 0);
 
   useEffect(() => {
@@ -211,8 +312,11 @@ export function useAprgit() {
 
   const refreshActiveProject = useCallback(async () => {
     if (!selectedProjectId) return loadProjects();
-    await openProject(selectedProjectId);
-  }, [selectedProjectId, openProject, loadProjects]);
+    await Promise.all([
+      loadQuery(queryRef.current),
+      fetchAprgitDeployRun(selectedProjectId).then(setDeployRun).catch(() => {})
+    ]);
+  }, [selectedProjectId, loadQuery, loadProjects]);
 
   const handleSetStatus = async (id: string, status: AprgitChangeStatus, rejectionComment?: string) => {
     if (!selectedProjectId) return;
@@ -245,9 +349,9 @@ export function useAprgit() {
     setBusyId(id);
     setError(null);
     try {
-      const res = await updateAprgitChangeStatus({ projectId: selectedProjectId, id, status, rejectionComment });
+      const res = await updateAprgitChangeStatus({ projectId: selectedProjectId, id, status, rejectionComment }, getActiveQuery());
       mutationEpochRef.current += 1;
-      setChanges(res.changes);
+      applyChangesPayload(selectedProjectId, res);
       if (status === "approved" && res.deploy?.triggered) {
         setNotice({
           message: res.deploy.deduplicated
@@ -285,9 +389,11 @@ export function useAprgit() {
     setLoading(true);
     setError(null);
     try {
-      const next = await createAprgitChange({ projectId: selectedProjectId, ...payload });
+      const next = await createAprgitChange({ projectId: selectedProjectId, ...payload }, getActiveQuery({ page: 1 }));
       mutationEpochRef.current += 1;
-      setChanges(next);
+      queryRef.current = { ...queryRef.current, page: 1 };
+      setPage(1);
+      applyChangesPayload(selectedProjectId, next);
     } catch (err: any) {
       setError(err.message || "Error al crear cambio");
       throw err;
@@ -330,9 +436,9 @@ export function useAprgit() {
     setLoading(true);
     setError(null);
     try {
-      const res = await approveAllReviewedChanges(selectedProjectId);
+      const res = await approveAllReviewedChanges(selectedProjectId, getActiveQuery());
       mutationEpochRef.current += 1;
-      setChanges(res.changes);
+      applyChangesPayload(selectedProjectId, res);
       if (res.deploy?.triggered) {
         setNotice({
           message: `Los cambios aprobados ya fueron enviados a Git (${res.deploy.repo}). GitHub Actions los está desplegando sin gasto de IA.`,
@@ -380,9 +486,9 @@ export function useAprgit() {
     setLoading(true);
     setError(null);
     try {
-      const next = await markApprovedChangesUploaded(selectedProjectId);
+      const next = await markApprovedChangesUploaded(selectedProjectId, getActiveQuery());
       mutationEpochRef.current += 1;
-      setChanges(next);
+      applyChangesPayload(selectedProjectId, next);
       setNotice({ message: "Cambios aprobados marcados como Subido." });
     } catch (err: any) {
       setChanges(prevSnapshot);
@@ -401,9 +507,9 @@ export function useAprgit() {
     setChanges((curr) => curr.filter((c) => c.id !== id));
     setBusyId(id);
     try {
-      const next = await deleteAprgitChange(selectedProjectId, id);
+      const next = await deleteAprgitChange(selectedProjectId, id, getActiveQuery());
       mutationEpochRef.current += 1;
-      setChanges(next);
+      applyChangesPayload(selectedProjectId, next);
     } catch (err: any) {
       setChanges(prevSnapshot);
       setError(err.message || "Error eliminando cambio");
@@ -415,9 +521,11 @@ export function useAprgit() {
 
   return {
     projects, selectedProject, selectedProjectId, setSelectedProjectId,
-    changes, loading, busyId, error, setError, notice, setNotice, deployRun,
+    changes, counts, userCounts, page, statusFilter, userFilter, pagination,
+    loading, busyId, error, setError, notice, setNotice, deployRun,
     deployActive, stalledWithApproved,
     loadProjects, openProject, closeProject, refreshActiveProject,
+    handlePageChange, handleStatusFilterChange, handleUserFilterChange,
     handleSetStatus, handleAddChange, handleSaveProject,
     handleApproveAllReviewed, handleMarkAllUploaded, handleTriggerDeploy, handleDeleteChange
   };

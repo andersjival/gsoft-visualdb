@@ -6,6 +6,7 @@ import {
   buildDefaultProjectConfig,
   deleteAprgitChangeD1,
   getAprgitChanges,
+  getAprgitChangesPage,
   getAprgitProjectsMeta,
   getSetting,
   getVisualProjects,
@@ -17,6 +18,7 @@ import {
   updateAprgitChangeStatusD1,
   AprgitChangeItem,
   AprgitChangeStatus,
+  AprgitChangesPageOptions,
   AprgitDeployTarget
 } from "../_aprgitStore";
 import { triggerGithubDeployForProject } from "../_aprgitDeploy";
@@ -28,6 +30,44 @@ export const onRequestOptions = async () => new Response(null, { status: 204, he
 const VALID_STATUSES: AprgitChangeStatus[] = ["pending", "reviewed", "approved", "rejected", "uploaded"];
 const VALID_TARGETS: AprgitDeployTarget[] = ["vr2", "v2", "r2"];
 
+function parsePaginationParams(url: URL, body?: any): AprgitChangesPageOptions | null {
+  const hasPage = url.searchParams.has("page") || body?.page !== undefined;
+  const hasLimit = url.searchParams.has("limit") || body?.limit !== undefined;
+  if (!hasPage && !hasLimit) return null;
+  const rawPage = Number(url.searchParams.get("page") ?? body?.page ?? 1);
+  const rawLimit = Number(url.searchParams.get("limit") ?? body?.limit ?? 50);
+  const page = Number.isFinite(rawPage) && rawPage >= 1 ? Math.floor(rawPage) : 1;
+  const limit = Number.isFinite(rawLimit) && rawLimit >= 1 ? Math.min(100, Math.floor(rawLimit)) : 50;
+  const rawStatus = String(url.searchParams.get("status") ?? body?.statusFilter ?? "").trim().toLowerCase();
+  const status = VALID_STATUSES.includes(rawStatus as AprgitChangeStatus) ? rawStatus : undefined;
+  const rawAuthor = String(url.searchParams.get("author") ?? body?.author ?? "").trim();
+  const author = rawAuthor && rawAuthor.toLowerCase() !== "all" ? rawAuthor : undefined;
+  const fallbackEmail = String(url.searchParams.get("fallbackEmail") ?? body?.fallbackEmail ?? "").trim() || undefined;
+  return { page, limit, status, author, fallbackEmail };
+}
+
+async function fetchPaginatedPayload(projectId: string, opts: AprgitChangesPageOptions, env: Record<string, any>) {
+  let pageData = await getAprgitChangesPage(projectId, opts, env);
+  const totalPages = Math.max(1, Math.ceil(pageData.filteredTotal / opts.limit));
+  let effectivePage = opts.page;
+  if (effectivePage > totalPages && pageData.filteredTotal > 0) {
+    effectivePage = totalPages;
+    pageData = await getAprgitChangesPage(projectId, { ...opts, page: effectivePage }, env);
+  }
+  return {
+    changes: pageData.items,
+    allCount: pageData.counts.total,
+    counts: pageData.counts,
+    userCounts: pageData.userCounts,
+    pagination: {
+      page: effectivePage,
+      limit: opts.limit,
+      totalItems: pageData.filteredTotal,
+      totalPages
+    }
+  };
+}
+
 export const onRequestGet = async (context: any) => {
   if (!(await authorizeAprgit(context))) return aprgitJson({ success: false, error: "No autorizado" }, 401);
   try {
@@ -35,6 +75,7 @@ export const onRequestGet = async (context: any) => {
     const projectIdParam = (url.searchParams.get("projectId") || "").trim();
     const projectNameParam = (url.searchParams.get("projectName") || "").trim().toLowerCase();
     const statusFilter = (url.searchParams.get("status") || "").trim().toLowerCase();
+    const paginated = parsePaginationParams(url);
 
     const visualProjects = await getVisualProjects(context.env);
     const proj = projectIdParam
@@ -42,11 +83,32 @@ export const onRequestGet = async (context: any) => {
       : visualProjects.find((p) => p.name.trim().toLowerCase() === projectNameParam);
     if (!proj) return aprgitJson({ success: false, error: "Proyecto no encontrado" }, 404);
 
+    const forceReconcile = url.searchParams.get("reconcile") === "1";
+    if (paginated) {
+      let [payload, metaMap] = await Promise.all([
+        fetchPaginatedPayload(proj.id, paginated, context.env),
+        getAprgitProjectsMeta(context.env)
+      ]);
+      if (!paginated.status && payload.counts.approved > 0) {
+        const tsKey = `aprgit_reconcile_ts:${proj.id}`;
+        const lastTs = forceReconcile ? 0 : Number((await getSetting(tsKey, context.env).catch(() => "0")) || 0);
+        if (forceReconcile || Date.now() - lastTs >= 45_000) {
+          await setSetting(tsKey, String(Date.now()), context.env).catch(() => {});
+          const allItems = await getAprgitChanges(proj.id, context.env);
+          const reconciled = await reconcileApprovedChangesWithGithub(proj.id, allItems, context.env, context).catch(() => allItems);
+          if (reconciled.some((c, i) => c.status !== allItems[i]?.status)) {
+            payload = await fetchPaginatedPayload(proj.id, paginated, context.env);
+          }
+        }
+      }
+      const config = metaMap[proj.id] || buildDefaultProjectConfig(proj);
+      return aprgitJson({ success: true, project: proj, config, ...payload });
+    }
+
     const [rawItems, metaMap] = await Promise.all([
       getAprgitChanges(proj.id, context.env),
       getAprgitProjectsMeta(context.env)
     ]);
-    const forceReconcile = url.searchParams.get("reconcile") === "1";
     const hasApproved = rawItems.some((i) => i.status === "approved");
     let items = rawItems;
     if (!statusFilter && hasApproved) {
@@ -69,7 +131,9 @@ export const onRequestGet = async (context: any) => {
 export const onRequestPost = async (context: any) => {
   if (!(await authorizeAprgit(context))) return aprgitJson({ success: false, error: "No autorizado" }, 401);
   try {
+    const url = new URL(context.request.url);
     const body = await context.request.json().catch(() => ({}));
+    const paginated = parsePaginationParams(url, body);
     const projectId = String(body.projectId || "").trim();
     if (!projectId) return aprgitJson({ success: false, error: "projectId es requerido" }, 400);
 
@@ -79,11 +143,13 @@ export const onRequestPost = async (context: any) => {
 
     if (body.action === "approve-reviewed") {
       const updatedCount = await approveReviewedChangesD1(projectId, actorEmail, clientTimestamp, context.env, actorName);
-      const next = await getAprgitChanges(projectId, context.env);
+      const listPayload = paginated
+        ? await fetchPaginatedPayload(projectId, paginated, context.env)
+        : { changes: await getAprgitChanges(projectId, context.env) };
       const deploy = updatedCount > 0
         ? await triggerGithubDeployForProject(projectId, context.env).catch((e: any) => ({ triggered: false, reason: e.message }))
         : { triggered: false, reason: "Sin cambios revisados" };
-      return aprgitJson({ success: true, updatedCount, changes: next, deploy });
+      return aprgitJson({ success: true, updatedCount, ...listPayload, deploy });
     }
 
     if (body.action === "mark-uploaded") {
@@ -97,15 +163,18 @@ export const onRequestPost = async (context: any) => {
           .map((c) => c.id)
       );
       const updatedCount = await markChangesUploadedD1(projectId, targetIds, uploadedSha, actorEmail, clientTimestamp, context.env);
-      const next = await getAprgitChanges(projectId, context.env);
-      const newlyUploaded = next.filter((c) => candidateIds.has(c.id) && c.status === "uploaded");
+      const nextAll = await getAprgitChanges(projectId, context.env);
+      const newlyUploaded = nextAll.filter((c) => candidateIds.has(c.id) && c.status === "uploaded");
       if (newlyUploaded.length > 0) {
         await runAprgitBackground(
           context,
           notifyAprgitChanges({ projectId, changes: newlyUploaded, eventType: "uploaded", shaOverride: uploadedSha }, context.env)
         );
       }
-      return aprgitJson({ success: true, updatedCount, changes: next });
+      const listPayload = paginated
+        ? await fetchPaginatedPayload(projectId, paginated, context.env)
+        : { changes: nextAll };
+      return aprgitJson({ success: true, updatedCount, ...listPayload });
     }
 
     const title = String(body.title || "").trim();
@@ -153,7 +222,9 @@ export const onRequestPost = async (context: any) => {
       updatedAt: now
     };
     await insertAprgitChange(newItem, context.env);
-    const next = await getAprgitChanges(projectId, context.env);
+    const listPayload = paginated
+      ? await fetchPaginatedPayload(projectId, paginated, context.env)
+      : { changes: await getAprgitChanges(projectId, context.env) };
     await runAprgitBackground(
       context,
       notifyAprgitChanges({ projectId, changes: [newItem], eventType: "created" }, context.env)
@@ -161,7 +232,7 @@ export const onRequestPost = async (context: any) => {
     const deploy = autoApprove
       ? await triggerGithubDeployForProject(projectId, context.env, newItem).catch((e: any) => ({ triggered: false, reason: e.message }))
       : undefined;
-    return aprgitJson({ success: true, change: newItem, changes: next, ...(deploy ? { deploy } : {}) });
+    return aprgitJson({ success: true, change: newItem, ...listPayload, ...(deploy ? { deploy } : {}) });
   } catch (err: any) {
     return aprgitJson({ success: false, error: err.message }, 500);
   }
@@ -170,7 +241,9 @@ export const onRequestPost = async (context: any) => {
 export const onRequestPatch = async (context: any) => {
   if (!(await authorizeAprgit(context))) return aprgitJson({ success: false, error: "No autorizado" }, 401);
   try {
+    const url = new URL(context.request.url);
     const body = await context.request.json().catch(() => ({}));
+    const paginated = parsePaginationParams(url, body);
     const projectId = String(body.projectId || "").trim();
     const id = String(body.id || "").trim();
     const status = String(body.status || "").trim() as AprgitChangeStatus;
@@ -202,7 +275,9 @@ export const onRequestPatch = async (context: any) => {
     );
 
     if (!updatedItem) return aprgitJson({ success: false, error: "Cambio no encontrado" }, 404);
-    const next = await getAprgitChanges(projectId, context.env);
+    const listPayload = paginated
+      ? await fetchPaginatedPayload(projectId, paginated, context.env)
+      : { changes: await getAprgitChanges(projectId, context.env) };
     if (status === "uploaded") {
       await runAprgitBackground(
         context,
@@ -212,7 +287,7 @@ export const onRequestPatch = async (context: any) => {
     const deploy = status === "approved"
       ? await triggerGithubDeployForProject(projectId, context.env, updatedItem).catch((e: any) => ({ triggered: false, reason: e.message }))
       : undefined;
-    return aprgitJson({ success: true, change: updatedItem, changes: next, ...(deploy ? { deploy } : {}) });
+    return aprgitJson({ success: true, change: updatedItem, ...listPayload, ...(deploy ? { deploy } : {}) });
   } catch (err: any) {
     return aprgitJson({ success: false, error: err.message }, 500);
   }
@@ -224,10 +299,13 @@ export const onRequestDelete = async (context: any) => {
     const url = new URL(context.request.url);
     const projectId = (url.searchParams.get("projectId") || "").trim();
     const id = (url.searchParams.get("id") || "").trim();
+    const paginated = parsePaginationParams(url);
     if (!projectId || !id) return aprgitJson({ success: false, error: "projectId e id son requeridos" }, 400);
     await deleteAprgitChangeD1(projectId, id, context.env);
-    const next = await getAprgitChanges(projectId, context.env);
-    return aprgitJson({ success: true, changes: next });
+    const listPayload = paginated
+      ? await fetchPaginatedPayload(projectId, paginated, context.env)
+      : { changes: await getAprgitChanges(projectId, context.env) };
+    return aprgitJson({ success: true, ...listPayload });
   } catch (err: any) {
     return aprgitJson({ success: false, error: err.message }, 500);
   }

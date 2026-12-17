@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { Bot, Eye, XCircle, UploadCloud, CornerDownRight, Trash2, Mail, Clock, ChevronDown, RefreshCw, Terminal, Rocket } from "lucide-react";
 import { AprgitChangeItem, AprgitChangeStatus } from "../../types/aprgit";
 import { AprgitApproveButton } from "./AprgitApproveButton";
+import { AprgitRowDbBadge, AprgitRowRollbackButton } from "./AprgitRowRollbackControl";
 
 interface AprgitChangeRowProps {
   item: AprgitChangeItem;
@@ -12,6 +13,7 @@ interface AprgitChangeRowProps {
   deployActive?: boolean;
   onSetStatus: (status: AprgitChangeStatus) => void;
   onRequestReject: () => void;
+  onRequestRollback: () => void;
   onViewLog: () => void;
   onDelete: () => void;
 }
@@ -30,7 +32,7 @@ const formatFallbackTime = (iso?: string) => {
 };
 
 export const AprgitChangeRow: React.FC<AprgitChangeRowProps> = ({
-  item, fallbackEmail, requestNumber, isChild = false, busy, deployActive = false, onSetStatus, onRequestReject, onViewLog, onDelete
+  item, fallbackEmail, requestNumber, isChild = false, busy, deployActive = false, onSetStatus, onRequestReject, onRequestRollback, onViewLog, onDelete
 }) => {
   const [descOpen, setDescOpen] = useState(false);
   const badge = STATUS_BADGE[item.status] || STATUS_BADGE.pending;
@@ -90,6 +92,7 @@ export const AprgitChangeRow: React.FC<AprgitChangeRowProps> = ({
           <button type="button" disabled={busy} onClick={() => onSetStatus("uploaded")} className={btnCls(item.status === "uploaded", "bg-purple-500/20 text-purple-300 border-purple-500/60")}>
             <UploadCloud className="w-3 h-3" /><span>Subido</span>
           </button>
+          <AprgitRowRollbackButton item={item} busy={busy} onRequestRollback={onRequestRollback} />
           <button type="button" onClick={onViewLog} title="Ver log de subida en directo" className={btnCls(deployActive && item.status === "approved", "bg-cyan-500/20 text-cyan-300 border-cyan-500/60")}>
             {deployActive && item.status === "approved" ? <RefreshCw className="w-3 h-3 animate-spin" /> : <Terminal className="w-3 h-3" />}<span>Ver log</span>
           </button>
@@ -107,6 +110,7 @@ export const AprgitChangeRow: React.FC<AprgitChangeRowProps> = ({
             </span>
           )}
           <span className={`px-2 py-0.5 rounded-md text-[10px] font-bold border ${badge.cls}`}>{badge.label}</span>
+          <AprgitRowDbBadge item={item} />
           {deployActive && item.status === "approved" && (
             <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-sky-950/70 text-sky-300 border border-sky-500/40"><RefreshCw className="w-2.5 h-2.5 animate-spin" />Subiendo (Git)...</span>
           )}

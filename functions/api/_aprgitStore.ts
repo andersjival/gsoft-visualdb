@@ -6,6 +6,25 @@ export const APRGIT_D1_DATABASE_ID = "6470d0e1-c476-41bd-aff5-5763bddd10a0";
 
 export type AprgitChangeStatus = "pending" | "reviewed" | "approved" | "rejected" | "uploaded";
 export type AprgitDeployTarget = "vr2" | "v2" | "r2";
+export type AprgitDbImpactLevel = "none" | "additive" | "destructive";
+
+export interface AprgitDbImpactSummary {
+  level: AprgitDbImpactLevel;
+  summary: string;
+  items: Array<{ file: string; kind: "additive" | "destructive"; op: string; table?: string; statement: string }>;
+  tables?: string[];
+  files?: string[];
+}
+
+export interface AprgitRollbackMeta {
+  accountId?: string;
+  zoneId?: string;
+  previousMainSha?: string;
+  capturedAt?: string;
+  pagesDeployments?: Array<{ target?: string; project: string; deploymentId: string; url?: string }>;
+  d1Bookmarks?: Array<{ databaseId: string; databaseName?: string; bookmark: string; capturedAt?: string }>;
+  preRollbackBookmarks?: Array<{ databaseId: string; bookmark: string; capturedAt: string }>;
+}
 
 export interface AprgitProdTarget {
   label: string;
@@ -48,6 +67,12 @@ export interface AprgitChangeItem {
   rejectedAt?: string;
   uploadedAt?: string;
   uploadedCommitSha?: string;
+  dbImpact?: AprgitDbImpactLevel;
+  dbImpactSummary?: AprgitDbImpactSummary;
+  rollbackMeta?: AprgitRollbackMeta;
+  revertedAt?: string;
+  revertedBy?: string;
+  revertedCommitSha?: string;
 }
 
 interface AprgitApiKeyRecord {
@@ -80,7 +105,13 @@ const EXPECTED_CHANGE_COLUMNS: Array<[string, string]> = [
   ["approved_by_name", "TEXT"],
   ["approved_client_timestamp", "TEXT"],
   ["deploy_target", "TEXT"],
-  ["agent_name", "TEXT"]
+  ["agent_name", "TEXT"],
+  ["db_impact", "TEXT"],
+  ["db_impact_summary", "TEXT"],
+  ["rollback_meta", "TEXT"],
+  ["reverted_at", "TEXT"],
+  ["reverted_by", "TEXT"],
+  ["reverted_commit_sha", "TEXT"]
 ];
 
 let schemaReady = false;
@@ -162,7 +193,13 @@ async function ensureSchema(env?: Record<string, any>): Promise<void> {
         approved_client_timestamp TEXT,
         rejected_at TEXT,
         uploaded_at TEXT,
-        uploaded_commit_sha TEXT
+        uploaded_commit_sha TEXT,
+        db_impact TEXT,
+        db_impact_summary TEXT,
+        rollback_meta TEXT,
+        reverted_at TEXT,
+        reverted_by TEXT,
+        reverted_commit_sha TEXT
       )`,
       [],
       env,
@@ -202,7 +239,14 @@ export async function setSetting(key: string, value: string, env?: Record<string
   );
 }
 
+function safeJsonParse<T>(raw?: string | null): T | undefined {
+  if (!raw) return undefined;
+  try { return JSON.parse(raw) as T; } catch { return undefined; }
+}
+
 function rowToChange(r: any): AprgitChangeItem {
+  const dbImpactSummary = safeJsonParse<AprgitDbImpactSummary>(r.db_impact_summary);
+  const rollbackMeta = safeJsonParse<AprgitRollbackMeta>(r.rollback_meta);
   return {
     id: r.id,
     projectId: r.project_id,
@@ -229,7 +273,13 @@ function rowToChange(r: any): AprgitChangeItem {
     ...(r.approved_client_timestamp ? { approvedClientTimestamp: r.approved_client_timestamp } : {}),
     ...(r.rejected_at ? { rejectedAt: r.rejected_at } : {}),
     ...(r.uploaded_at ? { uploadedAt: r.uploaded_at } : {}),
-    ...(r.uploaded_commit_sha ? { uploadedCommitSha: r.uploaded_commit_sha } : {})
+    ...(r.uploaded_commit_sha ? { uploadedCommitSha: r.uploaded_commit_sha } : {}),
+    ...(r.db_impact ? { dbImpact: r.db_impact as AprgitDbImpactLevel } : {}),
+    ...(dbImpactSummary ? { dbImpactSummary } : {}),
+    ...(rollbackMeta ? { rollbackMeta } : {}),
+    ...(r.reverted_at ? { revertedAt: r.reverted_at } : {}),
+    ...(r.reverted_by ? { revertedBy: r.reverted_by } : {}),
+    ...(r.reverted_commit_sha ? { revertedCommitSha: r.reverted_commit_sha } : {})
   };
 }
 
@@ -590,8 +640,9 @@ export async function insertAprgitChange(item: AprgitChangeItem, env?: Record<st
     `INSERT OR IGNORE INTO aprgit_changes (
       id, project_id, parent_change_id, title, description, branch, commit_sha, deploy_target, agent_name, status,
       rejection_comment, created_at, updated_at, author_email, client_timestamp,
-      last_action_by, last_action_client_timestamp, reviewed_at, approved_at, approved_by, approved_by_name, approved_client_timestamp, rejected_at, uploaded_at, uploaded_commit_sha
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      last_action_by, last_action_client_timestamp, reviewed_at, approved_at, approved_by, approved_by_name, approved_client_timestamp, rejected_at, uploaded_at, uploaded_commit_sha,
+      db_impact, db_impact_summary, rollback_meta, reverted_at, reverted_by, reverted_commit_sha
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       item.id,
       item.projectId,
@@ -617,7 +668,13 @@ export async function insertAprgitChange(item: AprgitChangeItem, env?: Record<st
       item.approvedClientTimestamp ?? null,
       item.rejectedAt ?? null,
       item.uploadedAt ?? null,
-      item.uploadedCommitSha ?? null
+      item.uploadedCommitSha ?? null,
+      item.dbImpact ?? null,
+      item.dbImpactSummary ? JSON.stringify(item.dbImpactSummary) : null,
+      item.rollbackMeta ? JSON.stringify(item.rollbackMeta) : null,
+      item.revertedAt ?? null,
+      item.revertedBy ?? null,
+      item.revertedCommitSha ?? null
     ],
     env,
     "george"
@@ -711,11 +768,13 @@ export async function markChangesUploadedD1(
   uploadedSha?: string,
   actorEmail?: string,
   clientTimestamp?: string,
-  env?: Record<string, any>
+  env?: Record<string, any>,
+  rollbackMeta?: AprgitRollbackMeta
 ): Promise<number> {
   await ensureSchema(env);
   await migrateProjectChangesIfNeeded(projectId, env);
   const now = new Date().toISOString();
+  const rollbackJson = rollbackMeta ? JSON.stringify(rollbackMeta) : null;
   if (Array.isArray(targetIds)) {
     if (targetIds.length === 0) return 0;
     const placeholders = targetIds.map(() => "?").join(",");
@@ -724,10 +783,11 @@ export async function markChangesUploadedD1(
       `UPDATE aprgit_changes
        SET status = 'uploaded', uploaded_at = ?, updated_at = ?,
            uploaded_commit_sha = COALESCE(?, uploaded_commit_sha),
+           rollback_meta = COALESCE(?, rollback_meta),
            last_action_by = COALESCE(?, last_action_by),
            last_action_client_timestamp = COALESCE(?, last_action_client_timestamp)
        WHERE project_id = ? AND id IN (${placeholders})`,
-      [now, now, uploadedSha || null, actorEmail ?? null, clientTimestamp ?? null, projectId, ...targetIds],
+      [now, now, uploadedSha || null, rollbackJson, actorEmail ?? null, clientTimestamp ?? null, projectId, ...targetIds],
       env,
       "george"
     );
@@ -738,14 +798,57 @@ export async function markChangesUploadedD1(
     `UPDATE aprgit_changes
      SET status = 'uploaded', uploaded_at = ?, updated_at = ?,
          uploaded_commit_sha = COALESCE(?, uploaded_commit_sha),
+         rollback_meta = COALESCE(?, rollback_meta),
          last_action_by = COALESCE(?, last_action_by),
          last_action_client_timestamp = COALESCE(?, last_action_client_timestamp)
      WHERE project_id = ? AND status = 'approved'`,
-    [now, now, uploadedSha || null, actorEmail ?? null, clientTimestamp ?? null, projectId],
+    [now, now, uploadedSha || null, rollbackJson, actorEmail ?? null, clientTimestamp ?? null, projectId],
     env,
     "george"
   );
   return Number(res.meta?.changes || 0);
+}
+
+export async function markChangeRevertedD1(
+  params: {
+    projectId: string;
+    id: string;
+    actorEmail?: string;
+    clientTimestamp?: string;
+    revertedCommitSha?: string;
+    rollbackMeta?: AprgitRollbackMeta;
+  },
+  env?: Record<string, any>
+): Promise<AprgitChangeItem | null> {
+  await ensureSchema(env);
+  const now = new Date().toISOString();
+  const res = await runD1Sql(
+    APRGIT_D1_DATABASE_ID,
+    `UPDATE aprgit_changes
+     SET reverted_at = COALESCE(reverted_at, ?),
+         reverted_by = COALESCE(?, reverted_by),
+         reverted_commit_sha = COALESCE(?, reverted_commit_sha),
+         rollback_meta = COALESCE(?, rollback_meta),
+         last_action_by = COALESCE(?, last_action_by),
+         last_action_client_timestamp = COALESCE(?, last_action_client_timestamp),
+         updated_at = ?
+     WHERE project_id = ? AND id = ?
+     RETURNING *`,
+    [
+      now,
+      params.actorEmail ?? null,
+      params.revertedCommitSha ?? null,
+      params.rollbackMeta ? JSON.stringify(params.rollbackMeta) : null,
+      params.actorEmail ?? null,
+      params.clientTimestamp ?? null,
+      now,
+      params.projectId,
+      params.id
+    ],
+    env,
+    "george"
+  );
+  return res.results?.[0] ? rowToChange(res.results[0]) : null;
 }
 
 export async function deleteAprgitChangeD1(projectId: string, id: string, env?: Record<string, any>): Promise<void> {

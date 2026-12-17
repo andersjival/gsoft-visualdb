@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from "react";
 import { AlertCircle, CheckCircle2 } from "lucide-react";
 import { useAprgit } from "../../hooks/useAprgit";
+import { useAprgitRollback } from "../../hooks/useAprgitRollback";
 import {
   getDefaultVisualAccountEmail,
   getStoredUserEmail,
@@ -21,6 +22,7 @@ import { AprgitChangeModal } from "./modals/AprgitChangeModal";
 import { AprgitApiModal } from "./modals/AprgitApiModal";
 import { AprgitGeminiRulesModal } from "./modals/AprgitGeminiRulesModal";
 import { AprgitDeployLogModal } from "./modals/AprgitDeployLogModal";
+import { AprgitRollbackModal } from "./modals/AprgitRollbackModal";
 
 interface AprgitWorkspaceProps {
   userName: string | null;
@@ -32,6 +34,14 @@ export const AprgitWorkspace: React.FC<AprgitWorkspaceProps> = ({
   userName, onSwitchToVisualDb, onLogout
 }) => {
   const a = useAprgit();
+  const [busyRollbackId, setBusyRollbackId] = useState<string | null>(null);
+  const rb = useAprgitRollback({
+    projectId: a.selectedProjectId,
+    setBusyId: setBusyRollbackId,
+    setError: a.setError,
+    setNotice: a.setNotice,
+    onReverted: a.refreshActiveProject
+  });
   const [activeEmail, setActiveEmail] = useState(
     () => getStoredUserEmail() || (userName && userName.includes("@") ? userName : "") || getDefaultVisualAccountEmail()
   );
@@ -113,7 +123,7 @@ export const AprgitWorkspace: React.FC<AprgitWorkspaceProps> = ({
             pagination={a.pagination}
             fallbackEmail={activeEmail}
             loading={a.loading}
-            busyId={a.busyId}
+            busyId={a.busyId || busyRollbackId}
             deployActive={a.deployActive}
             onBack={a.closeProject}
             onRefresh={a.refreshActiveProject}
@@ -128,6 +138,7 @@ export const AprgitWorkspace: React.FC<AprgitWorkspaceProps> = ({
             onMarkAllUploaded={a.handleMarkAllUploaded}
             onSetStatus={(id, s) => a.handleSetStatus(id, s)}
             onRequestReject={(item) => setRejectItem(item)}
+            onRequestRollback={rb.requestRollback}
             onViewLog={(item) => setLogItem(item)}
             onDeleteChange={a.handleDeleteChange}
           />
@@ -136,6 +147,7 @@ export const AprgitWorkspace: React.FC<AprgitWorkspaceProps> = ({
 
       <AprgitRejectModal item={rejectItem} onClose={() => setRejectItem(null)} onConfirm={(comment) => a.handleSetStatus(rejectItem!.id, "rejected", comment)} />
       <AprgitDeployLogModal projectId={a.selectedProjectId} item={logItem} onClose={() => setLogItem(null)} />
+      <AprgitRollbackModal state={rb.rollbackModalState} onClose={rb.closeRollbackModal} onConfirm={rb.confirmRollbackFromModal} />
       <AprgitBatchConfirmModal count={batchCount} onClose={() => setBatchCount(null)} onConfirm={a.handleApproveAllReviewed} />
       <AprgitProjectConfigModal isOpen={projectModal.open} editing={projectModal.editing} onClose={() => setProjectModal({ open: false, editing: null })} onSave={a.handleSaveProject} />
       <AprgitChangeModal isOpen={isChangeModalOpen} defaultBranch={a.selectedProject?.config.previewBranch} onClose={() => setIsChangeModalOpen(false)} onCreate={a.handleAddChange} />

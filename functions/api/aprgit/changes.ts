@@ -19,8 +19,12 @@ import {
   AprgitChangeItem,
   AprgitChangeStatus,
   AprgitChangesPageOptions,
-  AprgitDeployTarget
+  AprgitDbImpactLevel,
+  AprgitDbImpactSummary,
+  AprgitDeployTarget,
+  AprgitRollbackMeta
 } from "../_aprgitStore";
+import { parseDbImpactInput } from "../_aprgitDbGuard";
 import { triggerGithubDeployForProject } from "../_aprgitDeploy";
 import { reconcileApprovedChangesWithGithub } from "../_aprgitReconcile";
 import { notifyAprgitChanges, runAprgitBackground } from "../_aprgitNotify";
@@ -162,7 +166,8 @@ export const onRequestPost = async (context: any) => {
           .filter((c) => c.status !== "uploaded" && (targetSet ? targetSet.has(c.id) : c.status === "approved"))
           .map((c) => c.id)
       );
-      const updatedCount = await markChangesUploadedD1(projectId, targetIds, uploadedSha, actorEmail, clientTimestamp, context.env);
+      const rollbackMeta = body.rollbackMeta && typeof body.rollbackMeta === "object" ? (body.rollbackMeta as AprgitRollbackMeta) : undefined;
+      const updatedCount = await markChangesUploadedD1(projectId, targetIds, uploadedSha, actorEmail, clientTimestamp, context.env, rollbackMeta);
       const nextAll = await getAprgitChanges(projectId, context.env);
       const newlyUploaded = nextAll.filter((c) => candidateIds.has(c.id) && c.status === "uploaded");
       if (newlyUploaded.length > 0) {
@@ -194,6 +199,8 @@ export const onRequestPost = async (context: any) => {
       ? `agent:${resolvedAgentName.toLowerCase().replace(/[^a-z0-9._-]+/g, "-").replace(/^-|-$/g, "") || "ia"}`
       : undefined;
 
+    const parsedDb = parseDbImpactInput(body.dbImpact, body.dbImpactSummary);
+
     const now = new Date().toISOString();
     const newItem: AprgitChangeItem = {
       id: `chg_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
@@ -205,6 +212,8 @@ export const onRequestPost = async (context: any) => {
       commitSha: body.commitSha ? String(body.commitSha).trim() : undefined,
       ...(deployTarget ? { deployTarget } : {}),
       ...(resolvedAgentName ? { agentName: resolvedAgentName } : {}),
+      ...(parsedDb.dbImpact ? { dbImpact: parsedDb.dbImpact } : {}),
+      ...(parsedDb.dbImpactSummary ? { dbImpactSummary: parsedDb.dbImpactSummary } : {}),
       status: initialStatus,
       authorEmail: actorEmail || agentSlug,
       clientTimestamp,

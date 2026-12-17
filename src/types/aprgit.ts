@@ -1,5 +1,31 @@
 export type AprgitChangeStatus = "pending" | "reviewed" | "approved" | "rejected" | "uploaded";
 export type AprgitDeployTarget = "vr2" | "v2" | "r2";
+export type AprgitDbImpactLevel = "none" | "additive" | "destructive";
+
+export interface AprgitDbImpactItem {
+  file: string;
+  kind: "additive" | "destructive";
+  op: string;
+  table?: string;
+  statement: string;
+}
+
+export interface AprgitDbImpactSummary {
+  level: AprgitDbImpactLevel;
+  summary: string;
+  items: AprgitDbImpactItem[];
+  tables?: string[];
+  files?: string[];
+}
+
+export interface AprgitRollbackMeta {
+  accountId?: string;
+  zoneId?: string;
+  previousMainSha?: string;
+  capturedAt?: string;
+  pagesDeployments?: Array<{ target?: string; project: string; deploymentId: string; url?: string }>;
+  d1Bookmarks?: Array<{ databaseId: string; databaseName?: string; bookmark: string; capturedAt?: string }>;
+}
 
 export interface AprgitProdTarget {
   label: string;
@@ -42,6 +68,12 @@ export interface AprgitChangeItem {
   rejectedAt?: string;
   uploadedAt?: string;
   uploadedCommitSha?: string;
+  dbImpact?: AprgitDbImpactLevel;
+  dbImpactSummary?: AprgitDbImpactSummary;
+  rollbackMeta?: AprgitRollbackMeta;
+  revertedAt?: string;
+  revertedBy?: string;
+  revertedCommitSha?: string;
 }
 
 export interface AprgitStatusCounts {

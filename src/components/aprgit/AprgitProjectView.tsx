@@ -37,6 +37,7 @@ interface AprgitProjectViewProps {
   onMarkAllUploaded: () => void;
   onSetStatus: (id: string, status: AprgitChangeStatus) => void;
   onRequestReject: (item: AprgitChangeItem) => void;
+  onRequestRollback: (item: AprgitChangeItem) => void;
   onViewLog: (item: AprgitChangeItem) => void;
   onDeleteChange: (id: string) => void;
 }
@@ -44,7 +45,7 @@ interface AprgitProjectViewProps {
 export const AprgitProjectView: React.FC<AprgitProjectViewProps> = ({
   project, changes, counts, userCounts, statusFilter, userFilter, pagination, fallbackEmail, loading, busyId, deployActive = false,
   onBack, onRefresh, onStatusFilterChange, onUserFilterChange, onPageChange, onOpenConfig, onOpenNewChange,
-  onOpenApiModal, onOpenBatchApprove, onTriggerDeploy, onMarkAllUploaded, onSetStatus, onRequestReject, onViewLog, onDeleteChange
+  onOpenApiModal, onOpenBatchApprove, onTriggerDeploy, onMarkAllUploaded, onSetStatus, onRequestReject, onRequestRollback, onViewLog, onDeleteChange
 }) => {
   const reviewedCount = counts.reviewed;
   const approvedCount = counts.approved;
@@ -173,9 +174,9 @@ export const AprgitProjectView: React.FC<AprgitProjectViewProps> = ({
             const children = childrenByParent.get(item.id) || [];
             return (
               <div key={item.id} className="space-y-1.5">
-                <AprgitChangeRow item={item} fallbackEmail={fallbackEmail} requestNumber={item.requestNumber ?? (totalRequests - idx)} busy={busyId === item.id} deployActive={deployActive} onSetStatus={(s) => onSetStatus(item.id, s)} onRequestReject={() => onRequestReject(item)} onViewLog={() => onViewLog(item)} onDelete={() => onDeleteChange(item.id)} />
+                <AprgitChangeRow item={item} fallbackEmail={fallbackEmail} requestNumber={item.requestNumber ?? (totalRequests - idx)} busy={busyId === item.id} deployActive={deployActive} onSetStatus={(s) => onSetStatus(item.id, s)} onRequestReject={() => onRequestReject(item)} onRequestRollback={() => onRequestRollback(item)} onViewLog={() => onViewLog(item)} onDelete={() => onDeleteChange(item.id)} />
                 {children.map((child) => (
-                  <AprgitChangeRow key={child.id} item={child} fallbackEmail={fallbackEmail} requestNumber={child.requestNumber ?? 1} isChild busy={busyId === child.id} deployActive={deployActive} onSetStatus={(s) => onSetStatus(child.id, s)} onRequestReject={() => onRequestReject(child)} onViewLog={() => onViewLog(child)} onDelete={() => onDeleteChange(child.id)} />
+                  <AprgitChangeRow key={child.id} item={child} fallbackEmail={fallbackEmail} requestNumber={child.requestNumber ?? 1} isChild busy={busyId === child.id} deployActive={deployActive} onSetStatus={(s) => onSetStatus(child.id, s)} onRequestReject={() => onRequestReject(child)} onRequestRollback={() => onRequestRollback(child)} onViewLog={() => onViewLog(child)} onDelete={() => onDeleteChange(child.id)} />
                 ))}
               </div>
             );

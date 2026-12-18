@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { GitBranch, Database, LogOut, Mail, Layers } from "lucide-react";
+import { GitBranch, Database, LogOut, Mail, Layers, MessageSquareText } from "lucide-react";
 import { AprgitNotificationBell } from "./AprgitNotificationBell";
 import { useAprgitNotifications } from "../../hooks/useAprgitNotifications";
 
@@ -11,12 +11,13 @@ interface AprgitHeaderProps {
   onSelectProject: (projectId: string) => void;
   onSaveIdentity: (email: string, name: string) => void;
   onSwitchToVisualDb: () => void;
+  onOpenCpd: () => void;
   onOpenRules: () => void;
   onLogout: () => void;
 }
 
 export const AprgitHeader: React.FC<AprgitHeaderProps> = ({
-  activeEmail, activeName, userName, syncKey, onSelectProject, onSaveIdentity, onSwitchToVisualDb, onOpenRules, onLogout
+  activeEmail, activeName, userName, syncKey, onSelectProject, onSaveIdentity, onSwitchToVisualDb, onOpenCpd, onOpenRules, onLogout
 }) => {
   const notif = useAprgitNotifications({ activeEmail, activeName, onSelectProject });
   useEffect(() => {
@@ -79,6 +80,9 @@ export const AprgitHeader: React.FC<AprgitHeaderProps> = ({
               </span>
             </button>
           )}
+          <button type="button" onClick={onOpenCpd} className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/40 cursor-pointer" title="Abrir Consultas para Desarrollo (: cpd)">
+            <MessageSquareText className="w-3.5 h-3.5" /><span>: cpd</span>
+          </button>
           <button type="button" onClick={onSwitchToVisualDb} className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#202020] hover:bg-[#282828] text-[#3ecf8e] border border-[#2f2f2f] cursor-pointer">
             <Database className="w-3.5 h-3.5" /><span>BD-Visual</span>
           </button>

@@ -27,11 +27,12 @@ import { AprgitRollbackModal } from "./modals/AprgitRollbackModal";
 interface AprgitWorkspaceProps {
   userName: string | null;
   onSwitchToVisualDb: () => void;
+  onOpenCpd: () => void;
   onLogout: () => void;
 }
 
 export const AprgitWorkspace: React.FC<AprgitWorkspaceProps> = ({
-  userName, onSwitchToVisualDb, onLogout
+  userName, onSwitchToVisualDb, onOpenCpd, onLogout
 }) => {
   const a = useAprgit();
   const [busyRollbackId, setBusyRollbackId] = useState<string | null>(null);
@@ -78,7 +79,7 @@ export const AprgitWorkspace: React.FC<AprgitWorkspaceProps> = ({
 
   return (
     <div className="min-h-screen bg-[#121212] text-neutral-100 flex flex-col">
-      <AprgitHeader activeEmail={activeEmail} activeName={activeName} userName={userName} syncKey={notifSyncKey} onSelectProject={a.openProject} onSaveIdentity={handleSaveIdentity} onSwitchToVisualDb={onSwitchToVisualDb} onOpenRules={() => setIsRulesModalOpen(true)} onLogout={onLogout} />
+      <AprgitHeader activeEmail={activeEmail} activeName={activeName} userName={userName} syncKey={notifSyncKey} onSelectProject={a.openProject} onSaveIdentity={handleSaveIdentity} onSwitchToVisualDb={onSwitchToVisualDb} onOpenCpd={onOpenCpd} onOpenRules={() => setIsRulesModalOpen(true)} onLogout={onLogout} />
 
       {a.notice && (
         <div className="sticky top-14 z-20 max-w-5xl mx-auto w-full px-4 sm:px-6 pt-3">

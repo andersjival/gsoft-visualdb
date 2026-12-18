@@ -15,15 +15,18 @@ import { KvStorageView } from "./components/KvStorageView";
 import { AppModals } from "./components/AppModals";
 import { PostLoginHub } from "./components/PostLoginHub";
 import { AprgitWorkspace } from "./components/aprgit/AprgitWorkspace";
+import { CpdWorkspace } from "./components/cpd/CpdWorkspace";
 
 const WORKSPACE_STORAGE_KEY = "gsoft_workspace_mode";
-const isAprgitPath = () => typeof window !== "undefined" && /^\/aprgit(\/|$)/.test(window.location.pathname);
+const isCpdPath = () => typeof window !== "undefined" && /^(\/aprgit)?\/cpd(\/|$)/.test(window.location.pathname);
+const isAprgitPath = () => typeof window !== "undefined" && /^\/aprgit(\/|$)/.test(window.location.pathname) && !isCpdPath();
 
 export const App: React.FC = () => {
   const [token, setToken] = useState<string | null>(getStoredToken());
   const [user, setUser] = useState<string | null>(() => getStoredUserEmail() || null);
   const [isAuthChecking, setIsAuthChecking] = useState(true);
-  const [workspaceMode, setWorkspaceMode] = useState<"hub" | "visualdb" | "aprgit">(() => {
+  const [workspaceMode, setWorkspaceMode] = useState<"hub" | "visualdb" | "aprgit" | "cpd">(() => {
+    if (isCpdPath()) return "cpd";
     if (isAprgitPath()) return "aprgit";
     try {
       const saved = sessionStorage.getItem(WORKSPACE_STORAGE_KEY);
@@ -64,14 +67,16 @@ export const App: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    document.title = workspaceMode === "aprgit"
-      ? "Aprgit — Control de cambios"
-      : "GeoSoft VisualDB — Panel de Bases de Datos D1";
+    document.title = workspaceMode === "cpd"
+      ? "Consultas para Desarrollo : cpd — Aprgit"
+      : workspaceMode === "aprgit"
+        ? "Aprgit — Control de cambios"
+        : "GeoSoft VisualDB — Panel de Bases de Datos D1";
   }, [workspaceMode]);
 
   useEffect(() => {
     const onPopState = () => {
-      setWorkspaceMode(isAprgitPath() ? "aprgit" : (sessionStorage.getItem(WORKSPACE_STORAGE_KEY) === "visualdb" ? "visualdb" : "hub"));
+      setWorkspaceMode(isCpdPath() ? "cpd" : isAprgitPath() ? "aprgit" : (sessionStorage.getItem(WORKSPACE_STORAGE_KEY) === "visualdb" ? "visualdb" : "hub"));
     };
     window.addEventListener("popstate", onPopState);
     return () => window.removeEventListener("popstate", onPopState);
@@ -117,13 +122,15 @@ export const App: React.FC = () => {
     );
   }
 
-  const switchWorkspace = (mode: "hub" | "visualdb" | "aprgit") => {
+  const switchWorkspace = (mode: "hub" | "visualdb" | "aprgit" | "cpd") => {
     setWorkspaceMode(mode);
     try { sessionStorage.setItem(WORKSPACE_STORAGE_KEY, mode); } catch {}
     if (typeof window !== "undefined") {
-      if (mode === "aprgit" && !isAprgitPath()) {
+      if (mode === "cpd" && !isCpdPath()) {
+        window.history.pushState(null, "", "/cpd");
+      } else if (mode === "aprgit" && !isAprgitPath()) {
         window.history.pushState(null, "", "/aprgit");
-      } else if (mode !== "aprgit" && isAprgitPath()) {
+      } else if (mode !== "aprgit" && mode !== "cpd" && (isAprgitPath() || isCpdPath())) {
         window.history.pushState(null, "", "/");
       }
     }
@@ -135,7 +142,7 @@ export const App: React.FC = () => {
   const handleLogout = () => {
     clearStoredToken();
     setToken(null);
-    switchWorkspace(isAprgitPath() ? "aprgit" : "hub");
+    switchWorkspace(isCpdPath() ? "cpd" : isAprgitPath() ? "aprgit" : "hub");
   };
 
   if (!token) {
@@ -144,9 +151,9 @@ export const App: React.FC = () => {
         onSuccess={(t, u) => {
           setToken(t);
           setUser(u);
-          const nextMode = isAprgitPath() ? "aprgit" : "hub";
+          const nextMode = isCpdPath() ? "cpd" : isAprgitPath() ? "aprgit" : "hub";
           switchWorkspace(nextMode);
-          if (nextMode !== "aprgit") proj.loadProjectsAndCatalog();
+          if (nextMode === "hub") proj.loadProjectsAndCatalog();
         }}
       />
     );
@@ -158,6 +165,17 @@ export const App: React.FC = () => {
         userName={user}
         onSelectVisualDb={() => switchWorkspace("visualdb")}
         onSelectAprgit={() => switchWorkspace("aprgit")}
+        onSelectCpd={() => switchWorkspace("cpd")}
+        onLogout={handleLogout}
+      />
+    );
+  }
+
+  if (workspaceMode === "cpd") {
+    return (
+      <CpdWorkspace
+        onBackToAprgit={() => switchWorkspace("aprgit")}
+        onSwitchToVisualDb={() => switchWorkspace("visualdb")}
         onLogout={handleLogout}
       />
     );
@@ -168,6 +186,7 @@ export const App: React.FC = () => {
       <AprgitWorkspace
         userName={user}
         onSwitchToVisualDb={() => switchWorkspace("visualdb")}
+        onOpenCpd={() => switchWorkspace("cpd")}
         onLogout={handleLogout}
       />
     );

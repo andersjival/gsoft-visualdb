@@ -94,6 +94,11 @@ export const CpdThreadList: React.FC<CpdThreadListProps> = ({
                 </span>
               </div>
               <p className="text-xs font-bold text-white line-clamp-2">{t.title}</p>
+              {t.authorEmail && (
+                <div className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-amber-500/10 border border-amber-500/30 text-[10px] font-mono text-amber-200 max-w-full truncate">
+                  {t.authorEmail}
+                </div>
+              )}
               <div className="flex items-center justify-between text-[10px] text-neutral-400">
                 <span className="truncate">{t.projectName || "General"}</span>
                 <span>{t.messages.length} msg</span>

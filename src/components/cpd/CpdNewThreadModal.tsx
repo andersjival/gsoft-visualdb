@@ -4,21 +4,40 @@ import { MessageSquarePlus, X } from "lucide-react";
 interface CpdNewThreadModalProps {
   isOpen: boolean;
   busy: boolean;
+  defaultEmail: string;
+  defaultName: string;
   onClose: () => void;
-  onCreate: (input: { title: string; projectName?: string; question: string }) => Promise<void>;
+  onCreate: (input: { title: string; projectName?: string; question: string; authorEmail?: string; authorName?: string }) => Promise<void>;
 }
 
-export const CpdNewThreadModal: React.FC<CpdNewThreadModalProps> = ({ isOpen, busy, onClose, onCreate }) => {
+export const CpdNewThreadModal: React.FC<CpdNewThreadModalProps> = ({
+  isOpen, busy, defaultEmail, defaultName, onClose, onCreate,
+}) => {
   const [title, setTitle] = useState("");
   const [projectName, setProjectName] = useState("Byfiocr.com");
+  const [authorEmail, setAuthorEmail] = useState(defaultEmail);
+  const [authorName, setAuthorName] = useState(defaultName);
   const [question, setQuestion] = useState("");
+
+  React.useEffect(() => {
+    if (isOpen) {
+      setAuthorEmail(defaultEmail);
+      setAuthorName(defaultName);
+    }
+  }, [isOpen, defaultEmail, defaultName]);
 
   if (!isOpen) return null;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim() || !question.trim() || busy) return;
-    await onCreate({ title: title.trim(), projectName: projectName.trim() || "General", question: question.trim() });
+    await onCreate({
+      title: title.trim(),
+      projectName: projectName.trim() || "General",
+      question: question.trim(),
+      authorEmail: authorEmail.trim().toLowerCase(),
+      authorName: authorName.trim(),
+    });
     setTitle("");
     setQuestion("");
     onClose();
@@ -42,6 +61,29 @@ export const CpdNewThreadModal: React.FC<CpdNewThreadModalProps> = ({ isOpen, bu
         </div>
 
         <div className="p-5 space-y-3 text-xs">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div className="space-y-1">
+              <label className="text-neutral-300 font-semibold block">Tu correo (cuenta)</label>
+              <input
+                type="email"
+                required
+                value={authorEmail}
+                onChange={(e) => setAuthorEmail(e.target.value)}
+                placeholder="georgeandersmail@gmail.com"
+                className="w-full px-3 py-2 rounded-xl bg-[#121212] border border-amber-500/40 text-amber-200 font-mono focus:outline-none focus:border-sky-400"
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="text-neutral-300 font-semibold block">Nombre</label>
+              <input
+                type="text"
+                value={authorName}
+                onChange={(e) => setAuthorName(e.target.value)}
+                placeholder="George / Pampo"
+                className="w-full px-3 py-2 rounded-xl bg-[#121212] border border-[#2e2e2e] text-white focus:outline-none focus:border-sky-400"
+              />
+            </div>
+          </div>
           <div className="space-y-1">
             <label className="text-neutral-300 font-semibold block">Nombre del hilo</label>
             <input

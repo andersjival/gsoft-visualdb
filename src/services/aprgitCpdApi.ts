@@ -11,11 +11,11 @@ function getCpdHeaders(): HeadersInit {
   };
 }
 
-function getActorMeta() {
-  const authorEmail = getStoredUserEmail() || getDefaultVisualAccountEmail();
+function getActorMeta(override?: { authorEmail?: string; authorName?: string }) {
+  const authorEmail = (override?.authorEmail || getStoredUserEmail() || getDefaultVisualAccountEmail() || "").trim().toLowerCase();
   return {
     authorEmail,
-    authorName: resolveUserDisplayName(authorEmail),
+    authorName: (override?.authorName || resolveUserDisplayName(authorEmail)).trim(),
     clientTimestamp: getLocalClientTimestamp(),
   };
 }
@@ -36,33 +36,45 @@ export async function fetchCpdThreads(): Promise<CpdThread[]> {
   return data.threads || [];
 }
 
-export async function createCpdThread(input: { title: string; projectName?: string; question: string }): Promise<{ thread: CpdThread; threads: CpdThread[] }> {
+export async function createCpdThread(input: {
+  title: string; projectName?: string; question: string; authorEmail?: string; authorName?: string;
+}): Promise<{ thread: CpdThread; threads: CpdThread[] }> {
+  const meta = getActorMeta({ authorEmail: input.authorEmail, authorName: input.authorName });
   const res = await fetch("/api/aprgit/cpd", {
     method: "POST",
     headers: getCpdHeaders(),
-    body: JSON.stringify({ ...input, ...getActorMeta() }),
+    body: JSON.stringify({ ...input, ...meta }),
   });
   const data = await parseJsonSafe(res);
   if (!res.ok || !data.success) throw new Error(data.error || "Error al crear hilo");
   return { thread: data.thread, threads: data.threads || [] };
 }
 
-export async function addCpdMessage(threadId: string, content: string, role: "user" | "assistant" = "user"): Promise<CpdThread[]> {
+export async function addCpdMessage(
+  threadId: string,
+  content: string,
+  role: "user" | "assistant" = "user",
+  actorOverride?: { authorEmail?: string; authorName?: string }
+): Promise<CpdThread[]> {
   const res = await fetch("/api/aprgit/cpd", {
     method: "POST",
     headers: getCpdHeaders(),
-    body: JSON.stringify({ action: "add-message", threadId, content, role, ...getActorMeta() }),
+    body: JSON.stringify({ action: "add-message", threadId, content, role, ...getActorMeta(actorOverride) }),
   });
   const data = await parseJsonSafe(res);
   if (!res.ok || !data.success) throw new Error(data.error || "Error al guardar mensaje");
   return data.threads || [];
 }
 
-export async function updateCpdThreadStatus(id: string, status: CpdThreadStatus): Promise<CpdThread[]> {
+export async function updateCpdThreadStatus(
+  id: string,
+  status: CpdThreadStatus,
+  actorOverride?: { authorEmail?: string; authorName?: string }
+): Promise<CpdThread[]> {
   const res = await fetch("/api/aprgit/cpd", {
     method: "PATCH",
     headers: getCpdHeaders(),
-    body: JSON.stringify({ id, status, ...getActorMeta() }),
+    body: JSON.stringify({ id, status, ...getActorMeta(actorOverride) }),
   });
   const data = await parseJsonSafe(res);
   if (!res.ok || !data.success) throw new Error(data.error || "Error al actualizar estado");

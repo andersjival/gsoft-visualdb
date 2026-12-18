@@ -1,9 +1,11 @@
 import React, { useState } from "react";
-import { User, Terminal, Send, Clock } from "lucide-react";
+import { User, Terminal, Send, Clock, Mail } from "lucide-react";
 import { CpdMessage } from "../../types/aprgitCpd";
 
 interface CpdMessageListProps {
   messages: CpdMessage[];
+  threadAuthorEmail?: string;
+  activeEmail?: string;
   busy: boolean;
   onSendFollowUp: (content: string) => Promise<void>;
 }
@@ -17,7 +19,9 @@ const formatTime = (msg: CpdMessage) => {
   }
 };
 
-export const CpdMessageList: React.FC<CpdMessageListProps> = ({ messages, busy, onSendFollowUp }) => {
+export const CpdMessageList: React.FC<CpdMessageListProps> = ({
+  messages, threadAuthorEmail, activeEmail, busy, onSendFollowUp,
+}) => {
   const [draft, setDraft] = useState("");
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -43,7 +47,7 @@ export const CpdMessageList: React.FC<CpdMessageListProps> = ({ messages, busy, 
               }`}
             >
               <div className="flex items-center justify-between gap-2 flex-wrap border-b border-white/5 pb-2">
-                <div className="flex items-center gap-2 text-xs font-bold">
+                <div className="flex items-center gap-2 text-xs font-bold flex-wrap">
                   {isAgent ? (
                     <Terminal className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
                   ) : (
@@ -52,6 +56,12 @@ export const CpdMessageList: React.FC<CpdMessageListProps> = ({ messages, busy, 
                   <span className={isAgent ? "text-emerald-300" : "text-amber-200"}>
                     {m.authorName || (isAgent ? "Asistente de Desarrollo" : "Consulta / Usuario")}
                   </span>
+                  {!isAgent && (m.authorEmail || threadAuthorEmail) && (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-500/15 border border-amber-500/35 text-[10px] font-mono font-semibold text-amber-200">
+                      <Mail className="w-3 h-3" />
+                      <span>{m.authorEmail || threadAuthorEmail}</span>
+                    </span>
+                  )}
                 </div>
                 <span className="inline-flex items-center gap-1 text-[10px] font-mono text-neutral-400">
                   <Clock className="w-3 h-3" />
@@ -67,6 +77,13 @@ export const CpdMessageList: React.FC<CpdMessageListProps> = ({ messages, busy, 
       </div>
 
       <form onSubmit={handleSubmit} className="pt-2 space-y-2">
+        {activeEmail && (
+          <div className="flex items-center gap-1.5 text-[11px] text-neutral-400">
+            <Mail className="w-3 h-3 text-amber-300" />
+            <span>Publicando como:</span>
+            <span className="font-mono text-amber-200">{activeEmail}</span>
+          </div>
+        )}
         <textarea
           rows={3}
           value={draft}

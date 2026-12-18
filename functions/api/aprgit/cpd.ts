@@ -17,11 +17,17 @@ export const onRequestGet = async (context: any) => {
   try {
     const url = new URL(context.request.url);
     const statusFilter = (url.searchParams.get("status") || "").trim().toLowerCase();
+    const authorFilter = (url.searchParams.get("author") || "").trim().toLowerCase();
     const threadId = (url.searchParams.get("threadId") || "").trim();
     const allThreads = await listCpdThreadsD1(context.env);
     const filtered = allThreads.filter((t) => {
       if (threadId && t.id !== threadId) return false;
       if (statusFilter && statusFilter !== "all" && t.status !== statusFilter) return false;
+      if (authorFilter && authorFilter !== "all") {
+        const matchThread = String(t.authorEmail || "").trim().toLowerCase() === authorFilter;
+        const matchMsg = t.messages.some((m) => String(m.authorEmail || "").trim().toLowerCase() === authorFilter);
+        if (!matchThread && !matchMsg) return false;
+      }
       return true;
     });
     return aprgitJson({ success: true, threads: filtered });
